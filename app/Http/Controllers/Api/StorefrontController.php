@@ -250,7 +250,6 @@ class StorefrontController extends Controller
                 'toc' => $Body['toc'],
                 'meta_title' => $Blog->meta_title,
                 'meta_desc' => $Blog->meta_desc,
-                'updated_at' => optional($Blog->updated_at)->toIso8601String(),
                 'faq' => collect($this->decode($Blog->faq) ?? [])->map(fn($item) => [
                     'q' => $item['question'] ?? $item['q'] ?? null,
                     'a' => $item['answer'] ?? $item['a'] ?? null,
@@ -618,7 +617,7 @@ class StorefrontController extends Controller
     private function publishedPosts()
     {
         return Blog::where('status', 2)->orderby('id', 'DESC')
-            ->select('id', 'title', 'slug', 'type', 'topic', 'short_detail', 'image', 'image_big', 'view', 'share_at', 'created_at')
+            ->select('id', 'title', 'slug', 'type', 'topic', 'short_detail', 'image', 'image_big', 'view', 'share_at', 'created_at', 'updated_at')
             // Spaces in the HTML ≈ words in the text (Persian joins word parts with ZWNJ, not spaces).
             ->selectRaw("CHAR_LENGTH(detail) - CHAR_LENGTH(REPLACE(detail, ' ', '')) as detail_words");
     }
@@ -641,6 +640,8 @@ class StorefrontController extends Controller
             'reading_minutes' => max(1, (int)round($words / 200)),
             'published_at' => optional($published)->toIso8601String(),
             'created_at' => optional($post->created_at)->toIso8601String(),
+            // Last saved in admin (view counts don't touch it): the post page's dateModified and the sitemap's lastmod.
+            'updated_at' => optional($post->updated_at)->toIso8601String(),
         ];
     }
 

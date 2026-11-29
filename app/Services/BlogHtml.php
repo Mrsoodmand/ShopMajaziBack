@@ -13,7 +13,8 @@ use DOMXPath;
  *    <div> or <font> are unwrapped (their text stays)
  *  - links and images on shopmajazi.com become site-relative, so they work on any host and through the Next.js proxy
  *  - inline sizes are dropped so images fit the column; images load lazily; only known video embeds stay
- *  - <h1> becomes <h2> (the page has its own title); the h2s and h3s get ids and make the contents list
+ *  - <h1> becomes <h2> (the page has its own title); headings get the old site's ids (tag-0, tag-1…) and the h2s
+ *    and h3s make the contents list
  *  - empty paragraphs go, and tables get a wrapper that scrolls sideways on phones
  */
 class BlogHtml
@@ -57,8 +58,17 @@ class BlogHtml
             return ['html' => '', 'toc' => []];
         }
 
-        self::walk($root);
         $xpath = new DOMXPath($doc);
+        // Heading ids as the old site numbered them: every h2–h6 of the body in order, from 0 ("tag-0", "tag-1"…).
+        // Google still links to sections of the top posts with these (#tag-N), so they keep pointing at the same
+        // heading. Counted before cleaning, like the old page's script did (it skipped the body's h1s, and empty
+        // headings kept their number without an id).
+        $tagIds = new \SplObjectStorage();
+        foreach ($xpath->query('.//h2|.//h3|.//h4|.//h5|.//h6', $root) as $i => $h) {
+            $tagIds[$h] = 'tag-' . $i;
+        }
+
+        self::walk($root);
 
         foreach (iterator_to_array($xpath->query('.//p', $root)) as $p) {
             if (self::blank($p->textContent) && !$xpath->query('.//img|.//iframe', $p)->length) {
@@ -73,7 +83,14 @@ class BlogHtml
             $wrap->appendChild($table);
         }
 
-        // Contents: the h2s and h3s in reading order; only the h2s when that list would get long.
+        foreach ($xpath->query('.//h2|.//h3|.//h4|.//h5|.//h6', $root) as $h) {
+            if (isset($tagIds[$h]) && !self::blank($h->textContent)) {
+                $h->setAttribute('id', $tagIds[$h]);
+            }
+        }
+
+        // Contents: the h2s and h3s in reading order; only the h2s when that list would get long. A heading that
+        // came from an h1 has no old number and gets "s-N".
         $toc = [];
         $h2s = $xpath->query('.//h2', $root)->length;
         $headings = $xpath->query($h2s >= 3 && $xpath->query('.//h2|.//h3', $root)->length > 14 ? './/h2' : './/h2|.//h3', $root);
@@ -82,7 +99,7 @@ class BlogHtml
             if ($text === '') {
                 continue;
             }
-            $id = 's-' . (count($toc) + 1);
+            $id = $h->getAttribute('id') ?: 's-' . (count($toc) + 1);
             $h->setAttribute('id', $id);
             $toc[] = ['id' => $id, 'text' => $text, 'level' => $h->nodeName === 'h3' ? 3 : 2];
         }
