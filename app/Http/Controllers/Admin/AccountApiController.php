@@ -52,6 +52,27 @@ class AccountApiController extends Controller
         ]);
     }
 
+    /** What a new account's editor needs before its first save: the rates its price previews and «مبلغ دلخواه» use. */
+    public function defaults()
+    {
+        return response()->json(['account' => $this->rates()]);
+    }
+
+    /** The rates the editor previews prices with, and the currencies «مبلغ دلخواه» may offer. */
+    private function rates(): array
+    {
+        return [
+            'amountCurrencies' => collect(AccountOrders::AMOUNT_CURRENCIES)->map(fn ($c, $id) => [
+                'id' => $id, 'name' => $c['name'], 'sign' => $c['sign'], 'market' => (int) round(\App\Services\Pricing::market($id)),
+                'profit' => (float) \App\Services\Pricing::currencyProfit($id),
+            ])->values(),
+            'pricing' => [
+                'marketDollar' => (int) round(\App\Services\Pricing::market(\App\Services\Pricing::DOLLAR)),
+                'dollarProfit' => (float) \App\Services\Pricing::currencyProfit(\App\Services\Pricing::DOLLAR),
+            ],
+        ];
+    }
+
     public function show($id)
     {
         $p = Product::where('type', 'accounts')->find($id);
@@ -61,7 +82,7 @@ class AccountApiController extends Controller
         $d = $this->decode($p->detail);
         $notes = $this->decode($p->notes);
 
-        return response()->json(['account' => [
+        return response()->json(['account' => $this->rates() + [
             'id' => $p->id,
             'name' => (string) ($d['name'] ?? $p->faName),
             'slug' => (string) $p->slug,
@@ -71,18 +92,10 @@ class AccountApiController extends Controller
             'amount' => collect(AccountOrders::amountRules($d))->map(fn ($r) => [
                 'currency' => $r['currency'], 'min' => $this->plain($r['min']), 'max' => $this->plain($r['max']),
             ])->values(),
-            'amountCurrencies' => collect(AccountOrders::AMOUNT_CURRENCIES)->map(fn ($c, $id) => [
-                'id' => $id, 'name' => $c['name'], 'sign' => $c['sign'], 'market' => (int) round(\App\Services\Pricing::market($id)),
-                'profit' => (float) \App\Services\Pricing::currencyProfit($id),
-            ])->values(),
             'currency' => (string) ($d['price_type'] ?? '1') === '0' ? 'toman' : 'dollar',
             'commission' => $p->commission !== null ? (string) $p->commission : '',
             // Its own profit on the market dollar ('' = the dollar's profit), and what the editor previews with.
             'profit' => $p->profit_percent !== null ? rtrim(rtrim((string) $p->profit_percent, '0'), '.') : '',
-            'pricing' => [
-                'marketDollar' => (int) round(\App\Services\Pricing::market(\App\Services\Pricing::DOLLAR)),
-                'dollarProfit' => (float) \App\Services\Pricing::currencyProfit(\App\Services\Pricing::DOLLAR),
-            ],
             'short' => (string) ($d['short_detail'] ?? ''),
             'content' => (string) ($d['long_detail'] ?? ''),
             'image' => (string) ($d['image_gallery'] ?? ''),

@@ -199,6 +199,7 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
 
     Route::middleware('role_or_permission:super-admin|accounts-list|accounts-create-edit')->group(function () {
         Route::get('accounts', 'Admin\AccountApiController@index')->name('accounts');
+        Route::get('accounts/defaults', 'Admin\AccountApiController@defaults');
         Route::get('accounts/{id}', 'Admin\AccountApiController@show')->whereNumber('id');
     });
     Route::middleware('role_or_permission:super-admin|accounts-create-edit')->group(function () {

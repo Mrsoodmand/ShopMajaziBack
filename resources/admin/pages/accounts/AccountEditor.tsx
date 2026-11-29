@@ -133,7 +133,7 @@ export default function AccountEditor() {
     const { id } = useParams();
     const isNew = id === 'new';
     const navigate = useNavigate();
-    const existing = useQuery<{ account: Account & { id: number } }>(isNew ? null : `/admin/api/accounts/${id}`);
+    const existing = useQuery<{ account: Account & { id: number } }>(isNew ? '/admin/api/accounts/defaults' : `/admin/api/accounts/${id}`); // new: rates only
     const save = useSave();
     const [form, setForm] = useState<Account>(blank);
 
@@ -236,7 +236,7 @@ export default function AccountEditor() {
                 </div>
             </Panel>
 
-            {!form.withPlans && <AmountPanel form={form} set={set} err={err} />}
+            {!form.withPlans && <AmountPanel tabLabel="مبلغ دلخواه" form={form} set={set} err={err} />}
 
             {form.withPlans && (
                 <Panel title="پلن‌ها">
@@ -483,7 +483,8 @@ export default function AccountEditor() {
 // What one dollar of this account's plans sells for: market dollar × (1 + its own profit, else the dollar's).
 // «مبلغ دلخواه»: tick the currencies the buyer may pick and give each a min and max. The rate line shows what one
 // unit costs on the site (market + the account's profit, else that currency's own; Pricing::productCurrencyRate).
-function AmountPanel({ form, set, err }: { form: Account; set: (p: Partial<Account>) => void; err: (k: string) => string | undefined }) {
+// tabLabel: EditorLayout makes a tab only from sections with a title or tabLabel.
+function AmountPanel({ form, set, err }: { tabLabel: string; form: Account; set: (p: Partial<Account>) => void; err: (k: string) => string | undefined }) {
     const currencies = form.amountCurrencies ?? [];
     const own = parseDecimal(form.profit);
     const update = (id: number, patch: Partial<AmountRow> | null) => {
