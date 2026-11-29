@@ -18,12 +18,17 @@ type Addon = { id: string; question: string; questionEn: string; options: AddonO
 // Letter-first ids keep them string keys on the server (AccountOrders::addonId).
 const newId = () => 'a' + Math.random().toString(36).slice(2, 9);
 const newOption = (label = '', amount = ''): AddonOption => ({ id: newId(), label, labelEn: '', amount, currency: 'usd' });
+// «مبلغ دلخواه» (plans off): a currency the buyer may type an amount in, with its limits (AccountOrders::amountRules).
+type AmountRow = { currency: number; min: string; max: string };
+type AmountCurrency = { id: number; name: string; sign: string; market: number; profit: number };
 type OrderField = { name: string; title: string; type: 'text' | 'select'; options: string[]; width: string };
 type Account = {
     name: string;
     slug: string;
     live: boolean;
     withPlans: boolean;
+    amount: AmountRow[];
+    amountCurrencies?: AmountCurrency[];
     currency: 'dollar' | 'toman';
     commission: string;
     // Its own profit on the market dollar; '' = the dollar's profit (admin › ارزها و سود).
@@ -60,6 +65,7 @@ const blank: Account = {
     slug: '',
     live: false,
     withPlans: true,
+    amount: [],
     currency: 'dollar',
     commission: '',
     profit: '',
@@ -90,6 +96,7 @@ const blank: Account = {
 const labels: Record<string, string> = {
     inMenu: 'نمایش در منو', onHome: 'نمایش در صفحه اول',
     name: 'نام', slug: 'نامک', currency: 'واحد قیمت', commission: 'پورسانت', profit: 'سود اختصاصی', short: 'توضیح کوتاه', content: 'متن صفحه', image: 'تصویر',
+    amount: 'مبلغ دلخواه', 'amount.min': 'کمترین مبلغ', 'amount.max': 'بیشترین مبلغ', 'amount.currency': 'ارز',
     metaTitle: 'عنوان سئو', metaDesc: 'توضیح سئو', fields: 'فیلدهای سفارش', notes: 'نکات', plans: 'پلن‌ها', addons: 'افزودنی‌ها', 'addons.question': 'سؤال', 'addons.options': 'گزینه‌ها',
     enName: 'نام انگلیسی', tagline: 'شعار فارسی', taglineEn: 'شعار انگلیسی', category: 'دسته', color: 'رنگ', activation: 'نحوه تحویل', delivery: 'زمان تحویل', deliveryEn: 'زمان تحویل انگلیسی', sort: 'ترتیب',
     'plans.name': 'نام', 'plans.enName': 'نام انگلیسی', 'plans.months': 'مدت', 'plans.price': 'قیمت', 'plans.discount': 'قیمت با تخفیف', 'plans.profit': 'سود پلن', 'plans.count': 'تعداد',
@@ -150,6 +157,7 @@ export default function AccountEditor() {
             commission: form.commission === '' ? null : form.commission,
             profit: form.profit.trim() === '' ? null : form.profit,
             plans: form.withPlans ? form.plans : [],
+            amount: form.withPlans ? [] : form.amount,
         });
         if (res && isNew) navigate(`/accounts/${res.id}`, { replace: true });
         else if (res) existing.reload();
@@ -168,7 +176,7 @@ export default function AccountEditor() {
             side={
                 <div className="space-y-2">
                     <Switch label="فعال در سایت" hint="غیرفعال‌ها در سایت نمایش داده نمی‌شوند." checked={form.live} onChange={(live) => set({ live })} />
-                    <Switch label="فروش با پلن" hint="خاموش: یک محصول بدون پلن‌های جدا." checked={form.withPlans} onChange={(withPlans) => set({ withPlans })} />
+                    <Switch label="فروش با پلن" hint="خاموش: مبلغ دلخواه؛ خریدار ارز را انتخاب می‌کند و مبلغ را خودش می‌نویسد." checked={form.withPlans} onChange={(withPlans) => set({ withPlans })} />
                     <Switch label="محبوب" hint="در سایت جدید بالای صفحه اشتراک‌ها نشان داده می‌شود." checked={form.popular} onChange={(popular) => set({ popular })} />
                     <Switch label="نمایش در منو" hint="در منوی بالای سایت؛ حداکثر ۶ اکانت." checked={form.inMenu} onChange={(inMenu) => set({ inMenu })} />
                     {save.errors.inMenu && <p className="text-[13px] font-medium text-error">{save.errors.inMenu}</p>}
@@ -227,6 +235,8 @@ export default function AccountEditor() {
                     </div>
                 </div>
             </Panel>
+
+            {!form.withPlans && <AmountPanel form={form} set={set} err={err} />}
 
             {form.withPlans && (
                 <Panel title="پلن‌ها">
@@ -471,6 +481,54 @@ export default function AccountEditor() {
 }
 
 // What one dollar of this account's plans sells for: market dollar × (1 + its own profit, else the dollar's).
+// «مبلغ دلخواه»: tick the currencies the buyer may pick and give each a min and max. The rate line shows what one
+// unit costs on the site (market + the account's profit, else that currency's own; Pricing::productCurrencyRate).
+function AmountPanel({ form, set, err }: { form: Account; set: (p: Partial<Account>) => void; err: (k: string) => string | undefined }) {
+    const currencies = form.amountCurrencies ?? [];
+    const own = parseDecimal(form.profit);
+    const update = (id: number, patch: Partial<AmountRow> | null) => {
+        const has = form.amount.some((r) => r.currency === id);
+        const next = patch === null ? form.amount.filter((r) => r.currency !== id)
+            : has ? form.amount.map((r) => (r.currency === id ? { ...r, ...patch } : r))
+            : [...form.amount, { currency: id, min: '', max: '', ...patch }];
+        set({ amount: currencies.map((c) => next.find((r) => r.currency === c.id)).filter((r): r is AmountRow => !!r) });
+    };
+    return (
+        <Panel title="مبلغ دلخواه">
+            <p className="mb-3 text-[13px] text-muted">خریدار یکی از ارزهای تیک‌خورده را انتخاب می‌کند و مبلغی بین کمترین و بیشترین می‌نویسد؛ قیمت تومانی با نرخ روز حساب می‌شود.</p>
+            {err('amount') && <p className="mb-3 font-bold text-error">{err('amount')}</p>}
+            {currencies.length === 0 && <p className="text-muted">ذخیره کنید تا ارزها نمایش داده شوند.</p>}
+            <div className="divide-y divide-stroke">
+                {currencies.map((c) => {
+                    const i = form.amount.findIndex((r) => r.currency === c.id);
+                    const row = i >= 0 ? form.amount[i] : null;
+                    const profit = form.profit.trim() === '' || own === null ? c.profit : own;
+                    const rate = Math.round(c.market * (1 + profit / 100));
+                    return (
+                        <div key={c.id} className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_120px_120px] sm:items-end">
+                            <label className="flex cursor-pointer items-center gap-2 self-center">
+                                <input type="checkbox" checked={!!row} onChange={(e) => update(c.id, e.target.checked ? {} : null)} className="h-4 w-4" />
+                                <span className="font-bold">{c.name} <span className="latin text-muted">{c.sign}</span></span>
+                                <span className="num text-[12px] text-muted">هر ۱ {c.name}: {rate > 0 ? `${count(rate)} تومان` : 'نرخ ندارد'}</span>
+                            </label>
+                            {row && (
+                                <>
+                                    <Field label="کمترین مبلغ" error={err(`amount.${i}.min`)}>
+                                        {(p) => <input {...p} inputMode="decimal" dir="ltr" className="field num text-end" value={row.min} onChange={(e) => update(c.id, { min: e.target.value })} placeholder="5" />}
+                                    </Field>
+                                    <Field label="بیشترین مبلغ" error={err(`amount.${i}.max`)}>
+                                        {(p) => <input {...p} inputMode="decimal" dir="ltr" className="field num text-end" value={row.max} onChange={(e) => update(c.id, { max: e.target.value })} placeholder="500" />}
+                                    </Field>
+                                </>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        </Panel>
+    );
+}
+
 function profitHint(form: Account): string {
     if (form.currency === 'toman') return 'قیمت پلن‌ها به تومان است؛ سود روی آن‌ها اعمال نمی‌شود.';
     if (!form.pricing) return 'خالی بماند تا سود دلار (ارزها و سود) اعمال شود.';

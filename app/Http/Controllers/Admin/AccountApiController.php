@@ -67,6 +67,14 @@ class AccountApiController extends Controller
             'slug' => (string) $p->slug,
             'live' => (int) $p->status === 1,
             'withPlans' => (string) ($d['type'] ?? '1') !== '0',
+            // «مبلغ دلخواه» (plans off): the currencies the buyer may pick, each with its min and max.
+            'amount' => collect(AccountOrders::amountRules($d))->map(fn ($r) => [
+                'currency' => $r['currency'], 'min' => $this->plain($r['min']), 'max' => $this->plain($r['max']),
+            ])->values(),
+            'amountCurrencies' => collect(AccountOrders::AMOUNT_CURRENCIES)->map(fn ($c, $id) => [
+                'id' => $id, 'name' => $c['name'], 'sign' => $c['sign'], 'market' => (int) round(\App\Services\Pricing::market($id)),
+                'profit' => (float) \App\Services\Pricing::currencyProfit($id),
+            ])->values(),
             'currency' => (string) ($d['price_type'] ?? '1') === '0' ? 'toman' : 'dollar',
             'commission' => $p->commission !== null ? (string) $p->commission : '',
             // Its own profit on the market dollar ('' = the dollar's profit), and what the editor previews with.
@@ -138,6 +146,10 @@ class AccountApiController extends Controller
                 Rule::unique('products', 'slug')->where('type', 'accounts')->ignore($p->id)],
             'live' => 'boolean',
             'withPlans' => 'boolean',
+            'amount' => 'array|max:' . count(AccountOrders::AMOUNT_CURRENCIES),
+            'amount.*.currency' => ['required', 'integer', 'distinct', Rule::in(array_keys(AccountOrders::AMOUNT_CURRENCIES))],
+            'amount.*.min' => 'required|numeric|gt:0|max:100000000',
+            'amount.*.max' => 'required|numeric|gte:amount.*.min|max:100000000',
             'currency' => ['required', Rule::in(['dollar', 'toman'])],
             'commission' => 'nullable|numeric|min:0|max:100',
             'profit' => 'nullable|numeric|min:-50|max:1000',
@@ -202,7 +214,15 @@ class AccountApiController extends Controller
             'plans.*.profit.max' => 'سود پلن حداکثر ۱۰۰۰ درصد است.',
             'profit.min' => 'سود اختصاصی نمی‌تواند کمتر از -۵۰ باشد.',
             'profit.max' => 'سود اختصاصی نمی‌تواند بیشتر از ۱۰۰۰ باشد.',
+            'amount.*.min.required' => 'کمترین مبلغ را بنویسید.',
+            'amount.*.min.gt' => 'کمترین مبلغ باید بیشتر از صفر باشد.',
+            'amount.*.max.required' => 'بیشترین مبلغ را بنویسید.',
+            'amount.*.max.gte' => 'بیشترین مبلغ نباید از کمترین مبلغ کمتر باشد.',
         ]);
+        // Sold by amount (plans off) needs at least one currency to be buyable.
+        if (!($data['withPlans'] ?? true) && empty($data['amount'])) {
+            return response()->json(['message' => 'ارز', 'errors' => ['amount' => ['دست‌کم یک ارز برای مبلغ دلخواه انتخاب کنید.']]], 422);
+        }
         foreach ($data['fields'] ?? [] as $i => $f) {
             if ($f['type'] === 'select' && empty($f['options'])) {
                 return response()->json(['message' => 'گزینه', 'errors' => ["fields.$i.options" => ['دست‌کم یک گزینه بنویسید.']]], 422);
@@ -223,6 +243,9 @@ class AccountApiController extends Controller
             $detail = array_merge($this->decode($p->detail), [
                 'name' => $data['name'],
                 'type' => ($data['withPlans'] ?? true) ? '1' : '0',
+                'amount' => ($data['withPlans'] ?? true) ? null : collect($data['amount'] ?? [])->map(fn ($r) => [
+                    'currency' => (int) $r['currency'], 'min' => (float) $r['min'], 'max' => (float) $r['max'],
+                ])->values()->all(),
                 'price_type' => $data['currency'] === 'toman' ? '0' : '1',
                 'short_detail' => $data['short'],
                 'long_detail' => $data['content'],
@@ -308,5 +331,11 @@ class AccountApiController extends Controller
     public function upload(Request $request)
     {
         return $this->storeImage($request, 'accounts');
+    }
+
+    // 5.0 → "5", 12.50 → "12.5": an amount as the editor shows it.
+    private function plain(float $n): string
+    {
+        return rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
     }
 }

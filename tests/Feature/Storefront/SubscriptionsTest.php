@@ -105,6 +105,37 @@ class SubscriptionsTest extends TestCase
         $this->assertSame(6, AccountOrders::months($plan));
     }
 
+    /* «مبلغ دلخواه»: «فروش با پلن» off, the buyer picks one of the admin's currencies and types an amount within its limits. */
+    public function test_a_product_without_plans_is_sold_by_amount(): void
+    {
+        DB::table('currency')->insert(['id' => 4, 'faName' => 'یورو', 'sell' => '220000', 'buy' => 220000, 'type' => 'original']);
+        $id = $this->product(['type' => '0', 'amount' => [['currency' => 1, 'min' => 5, 'max' => 500], ['currency' => 4, 'min' => 10, 'max' => 100]]]);
+        $this->plan($id, 'پلن قدیمی', '3'); // left over from when it had plans: ignored
+        $noCurrency = $this->product(['type' => '0']);
+
+        $list = collect($this->getJson('/api/v1/storefront/accounts')->assertOk()->json('data.accounts'));
+        $this->assertNull($list->firstWhere('id', $noCurrency), 'no currency to sell in');
+        $row = $list->firstWhere('id', $id);
+        $this->assertSame([], $row['plans']);
+        $this->assertSame(['USD', 'EUR'], array_column($row['amount']['currencies'], 'code'));
+        $this->assertEquals(200000, $row['amount']['currencies'][0]['rate']);
+        $this->assertEquals(10, $row['amount']['currencies'][1]['min']);
+
+        $user = $this->user(6000000);
+        $buy = fn(array $body) => $this->postJson('/api/v1/storefront/account/subscriptions/buy', $body + ['product_id' => $id, 'fields' => $this->fields()]);
+        $buy(['amount' => 4, 'currency_id' => 1])->assertStatus(422)->assertJsonPath('code', 'amount_invalid');
+        $buy(['amount' => 200, 'currency_id' => 4])->assertStatus(422)->assertJsonPath('code', 'amount_invalid');
+        $buy(['amount' => 25, 'currency_id' => 34])->assertStatus(422)->assertJsonPath('code', 'currency_invalid');
+
+        $res = $buy(['amount' => 25, 'currency_id' => 1])->assertOk()
+            ->assertJsonPath('data.order.plan.id', null)
+            ->assertJsonPath('data.order.plan.name', 'شارژ 25 دلار')
+            ->assertJsonPath('data.order.price', 5000000)
+            ->assertJsonPath('data.wallet', 1000000);
+        $detail = json_decode(DB::table('order_items')->where('order_id', $res->json('data.order.id'))->value('detail'), true);
+        $this->assertSame(['plan_id' => null, 'plan_name' => 'شارژ 25 دلار', 'price' => 5000000, 'amount' => 25, 'currency' => 'USD'], $detail['plan']);
+    }
+
     public function test_guests_are_asked_to_sign_in(): void
     {
         $this->postJson('/api/v1/storefront/account/subscriptions/buy', ['product_id' => 1])->assertStatus(401)->assertJsonPath('code', 'auth');

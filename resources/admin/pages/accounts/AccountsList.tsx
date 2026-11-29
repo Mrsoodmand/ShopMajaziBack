@@ -19,7 +19,7 @@ type AccountRow = {
     updatedAt: string | null;
 };
 
-type AccountDetail = { plans: { id?: number; name: string; price: string; discount: string; live: boolean }[]; fields: { title: string }[]; short: string; withPlans: boolean };
+type AccountDetail = { plans: { id?: number; name: string; price: string; discount: string; live: boolean }[]; fields: { title: string }[]; short: string; withPlans: boolean; amount?: { currency: number; min: string; max: string }[]; amountCurrencies?: { id: number; name: string }[] };
 
 const views = [
     { id: 'all', label: 'همه' },
@@ -200,7 +200,9 @@ function AccountQuick({ row }: { row: AccountRow }) {
                 }
             >
                 {!a.withPlans ? (
-                    <p className="pb-2 text-muted">این اکانت بدون پلن فروخته می‌شود.</p>
+                    <p className="pb-2 text-muted">
+                        {a.amount?.length ? `مبلغ دلخواه: ${a.amount.map((r) => `${a.amountCurrencies?.find((c) => c.id === r.currency)?.name ?? ''} ${r.min} تا ${r.max}`).join('، ')}` : 'مبلغ دلخواه، بدون ارز: در سایت نمایش داده نمی‌شود.'}
+                    </p>
                 ) : a.plans.length === 0 ? (
                     <p className="pb-2 text-warn">پلنی ندارد.</p>
                 ) : (

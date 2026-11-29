@@ -24,6 +24,11 @@ use Illuminate\Support\Facades\DB;
  * Prices: plan price in dollars × the services rate (admin › currencies #20), rounded like every price the site
  * shows; a plan's `discount` is its sale price (charged instead of `price`, as the old site did). Products set to
  * toman (detail.price_type = 0) are charged as written.
+ *
+ * «مبلغ دلخواه»: a product saved without plans (admin › «فروش با پلن» off, detail.type = 0) is sold by amount: the
+ * buyer picks one of the currencies the admin allowed and types an amount between that currency's min and max
+ * (detail.amount = [{currency, min, max}]); it costs amount × market rate × (1 + product profit ?? currency
+ * profit). The order keeps «شارژ 25 دلار» as its plan name, so admin and the invoice read it like a plan.
  */
 class AccountOrders
 {
@@ -34,6 +39,14 @@ class AccountOrders
     // own: we activate it on the buyer's account and only need its email / username; login: we need the buyer's
     // login to activate it; ready: we deliver a ready account.
     public const ACTIVATIONS = ['own', 'login', 'ready'];
+
+    // Currencies an amount can be typed in (currency ids, admin › ارزها و سود), with how the site names them.
+    public const AMOUNT_CURRENCIES = [
+        Pricing::DOLLAR => ['code' => 'USD', 'name' => 'دلار', 'name_en' => 'US dollar', 'sign' => '$'],
+        4 => ['code' => 'EUR', 'name' => 'یورو', 'name_en' => 'Euro', 'sign' => '€'],
+        26 => ['code' => 'USDT', 'name' => 'تتر', 'name_en' => 'Tether (USDT)', 'sign' => '₮'],
+        34 => ['code' => 'RUB', 'name' => 'روبل', 'name_en' => 'Russian ruble', 'sign' => '₽'],
+    ];
 
     private const SECRET = '/pass|رمز|کلمه\s*(ی\s*)?عبور/iu';
 
@@ -139,6 +152,63 @@ class AccountOrders
         return null;
     }
 
+    /*
+     * A «مبلغ دلخواه» product's currencies as the admin saved them, cleaned (known currency, 0 < min <= max, each
+     * once); empty for a product sold with plans.
+     * @return array<int, array{currency: int, min: float, max: float}>
+     */
+    public static function amountRules(array $Info): array
+    {
+        if ((string)($Info['type'] ?? '1') !== '0' || !is_array($Info['amount'] ?? null)) {
+            return [];
+        }
+        $Out = [];
+        foreach ($Info['amount'] as $Row) {
+            $Id = (int)($Row['currency'] ?? 0);
+            $Min = round((float)($Row['min'] ?? 0), 2);
+            $Max = round((float)($Row['max'] ?? 0), 2);
+            if (isset(self::AMOUNT_CURRENCIES[$Id]) && !isset($Out[$Id]) && $Min > 0 && $Max >= $Min) {
+                $Out[$Id] = ['currency' => $Id, 'min' => $Min, 'max' => $Max];
+            }
+        }
+        return array_values($Out);
+    }
+
+    /* Sold by amount: the product has no plans and «فروش با پلن» is off. */
+    public static function byAmount(array $Info): bool
+    {
+        return (string)($Info['type'] ?? '1') === '0';
+    }
+
+    /*
+     * The currencies the storefront offers for a «مبلغ دلخواه» product, each with its Toman rate (only those with a
+     * rate). null = none can be sold right now.
+     */
+    private function amountOptions(Product $Product, array $Info): ?array
+    {
+        $Rows = [];
+        foreach (self::amountRules($Info) as $Rule) {
+            $Rate = Pricing::productCurrencyRate($Product, $Rule['currency']);
+            if ($Rate > 0) {
+                $Rows[] = ['id' => $Rule['currency']] + self::AMOUNT_CURRENCIES[$Rule['currency']] + ['rate' => $Rate, 'min' => $Rule['min'], 'max' => $Rule['max']];
+            }
+        }
+        return $Rows ? ['currencies' => $Rows] : null;
+    }
+
+    /* Toman for an amount of one currency, rounded like plan prices. */
+    public static function amountPrice(float $Amount, float $Rate): int
+    {
+        return $Amount <= 0 || $Rate <= 0 ? 0 : self::round($Amount * $Rate);
+    }
+
+    // «شارژ 25 دلار»: the amount as the order's plan name.
+    public static function amountLabel(float $Amount, int $Currency): string
+    {
+        $Shown = rtrim(rtrim(number_format($Amount, 2, '.', ''), '0'), '.');
+        return 'شارژ ' . $Shown . ' ' . (self::AMOUNT_CURRENCIES[$Currency]['name'] ?? '');
+    }
+
     // The account's name on the site: the admin's «نام» exactly as entered (the owner asked for nothing to be cut,
     // so «خرید اشتراک …» stays whole).
     public static function shortName(Product $Product, array $Info): string
@@ -156,6 +226,14 @@ class AccountOrders
         $Info = $this->decode($Product->detail);
         $Short = self::shortName($Product, $Info);
         $Fields = $this->fields($Product);
+        // «مبلغ دلخواه»: no plans, the buyer types the amount (see the class comment).
+        $Amount = self::byAmount($Info) ? $this->amountOptions($Product, $Info) : null;
+        if (self::byAmount($Info)) {
+            $Plans = collect();
+            if (!$Amount) {
+                return null;
+            }
+        }
         $PlanRows = [];
         foreach ($Plans as $Plan) {
             [$Price, $Was] = self::planPrices($Plan, $Info, Pricing::planRate($Plan, $Product)); // the plan's own profit, if any
@@ -174,7 +252,7 @@ class AccountOrders
                 'was' => $Was,
             ];
         }
-        if (!$PlanRows) {
+        if (!$PlanRows && !$Amount) {
             return null;
         }
 
@@ -200,6 +278,8 @@ class AccountOrders
             'delivery_en' => trim((string)($Info['delivery_en'] ?? '')) ?: null,
             'popular' => !empty($Info['popular']),
             'plans' => $PlanRows,
+            // Sold by amount: [{id, code, name, name_en, sign, rate (Toman per unit), min, max}]; null with plans.
+            'amount' => $Amount,
             // Add-on questions; each option's extra in Toman per plan id (a dollar extra follows the plan's rate).
             'addons' => array_map(fn($A) => [
                 'id' => $A['id'], 'question' => $A['question'], 'question_en' => $A['question_en'],
@@ -207,7 +287,7 @@ class AccountOrders
                     'id' => $O['id'], 'label' => $O['label'], 'label_en' => $O['label_en'],
                     'prices' => (object)collect($Plans)->mapWithKeys(fn($Plan) => [$Plan->id => self::addonPrice($O, Pricing::planRate($Plan, $Product))])->all(),
                 ], $A['options']),
-            ], self::addons($Product)),
+            ], $Amount ? [] : self::addons($Product)),
             'fields' => array_map(fn($f) => [
                 'name' => $f['filed_name'],
                 'title' => trim((string)$f['title']),
@@ -244,14 +324,36 @@ class AccountOrders
         if (is_null($Product)) {
             return [null, ['این اشتراک در حال حاضر در دسترس نیست.', 'unavailable', 404, []]];
         }
-        $Plan = Plan::where('product_id', $Product->id)->where('type', 'accounts')->where('id', intval($Input['plan_id'] ?? 0))->where('status', 1)->first();
-        if (is_null($Plan)) {
-            return [null, ['این پلن دیگر ارائه نمی شود. لطفا پلن دیگری انتخاب کنید.', 'plan_invalid', 422, []]];
-        }
         $Info = $this->decode($Product->detail);
-        [$Price] = self::planPrices($Plan, $Info, Pricing::planRate($Plan, $Product));
-        if ($Price <= 0) {
-            return [null, ['این اشتراک در حال حاضر در دسترس نیست.', 'unavailable', 404, []]];
+        $Amount = null; // «مبلغ دلخواه»: ['amount', 'currency'] once checked
+        if (self::byAmount($Info)) {
+            $Rule = collect(self::amountRules($Info))->firstWhere('currency', intval($Input['currency_id'] ?? 0));
+            if (!$Rule) {
+                return [null, ['لطفا یکی از ارزهای این اشتراک را انتخاب کنید.', 'currency_invalid', 422, []]];
+            }
+            $Name = self::AMOUNT_CURRENCIES[$Rule['currency']]['name'];
+            $Typed = is_numeric($Input['amount'] ?? null) ? round((float)$Input['amount'], 2) : 0;
+            if ($Typed < $Rule['min'] || $Typed > $Rule['max']) {
+                $Show = fn($n) => rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
+                return [null, ['مبلغ باید بین ' . $Show($Rule['min']) . ' تا ' . $Show($Rule['max']) . " $Name باشد.", 'amount_invalid', 422, ['min' => $Rule['min'], 'max' => $Rule['max']]]];
+            }
+            $Price = self::amountPrice($Typed, Pricing::productCurrencyRate($Product, $Rule['currency']));
+            if ($Price <= 0) {
+                return [null, ['این اشتراک در حال حاضر در دسترس نیست.', 'unavailable', 404, []]];
+            }
+            // Not saved: carries the label to the order, the cart and the admin's notices like a plan would.
+            $Plan = new Plan();
+            $Plan->name = self::amountLabel($Typed, $Rule['currency']);
+            $Amount = ['amount' => $Typed, 'currency' => self::AMOUNT_CURRENCIES[$Rule['currency']]['code']];
+        } else {
+            $Plan = Plan::where('product_id', $Product->id)->where('type', 'accounts')->where('id', intval($Input['plan_id'] ?? 0))->where('status', 1)->first();
+            if (is_null($Plan)) {
+                return [null, ['این پلن دیگر ارائه نمی شود. لطفا پلن دیگری انتخاب کنید.', 'plan_invalid', 422, []]];
+            }
+            [$Price] = self::planPrices($Plan, $Info, Pricing::planRate($Plan, $Product));
+            if ($Price <= 0) {
+                return [null, ['این اشتراک در حال حاضر در دسترس نیست.', 'unavailable', 404, []]];
+            }
         }
 
         // Answers to the product's own fields. Names and titles come from the product, never from the request.
@@ -276,7 +378,7 @@ class AccountOrders
         // taken from the request, and kept on the order (shown with its details; the invoice lists each one).
         $Chosen = is_array($Input['addons'] ?? null) ? $Input['addons'] : [];
         $PlanPrice = $Price;
-        foreach (self::addons($Product) as $Addon) {
+        foreach ($Amount ? [] : self::addons($Product) as $Addon) {
             $Pick = (string)($Chosen[$Addon['id']] ?? $Addon['options'][0]['id']);
             $Option = collect($Addon['options'])->firstWhere('id', $Pick);
             if (!$Option) {
@@ -292,7 +394,7 @@ class AccountOrders
         }
 
         $Detail = $Answers;
-        $Detail['plan'] = ['plan_id' => $Plan->id, 'plan_name' => $Plan->name, 'price' => $PlanPrice];
+        $Detail['plan'] = ['plan_id' => $Plan->id, 'plan_name' => $Plan->name, 'price' => $PlanPrice] + ($Amount ?? []);
         // An organisation's discount comes off last (Organizations::apply; the storefront shows the same cut).
         // Telegram Premium is sold as a subscription but takes the company's Telegram percent.
         $Family = $Product->slug === Organizations::TELEGRAM_PREMIUM ? 'telegram' : 'subscriptions';

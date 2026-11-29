@@ -82,6 +82,17 @@ class Pricing
     }
 
     /**
+     * Toman per unit of any currency for one subscription sold «مبلغ دلخواه» (AccountOrders::amount): the market
+     * rate plus the product's own profit when it has one, else that currency's profit.
+     */
+    public static function productCurrencyRate(?Product $product, int $currencyId): float
+    {
+        $profit = $product && $product->profit_percent !== null && $product->profit_percent !== ''
+            ? (float) $product->profit_percent : self::currencyProfit($currencyId);
+        return self::market($currencyId) * (1 + $profit / 100);
+    }
+
+    /**
      * Toman per dollar for one plan: the plan's own profit when it has one; else, for a subscription, its product's
      * profit; else the dollar's. Social services have no product profit (their admin doesn't set one).
      */
