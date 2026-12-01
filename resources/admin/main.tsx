@@ -25,6 +25,7 @@ import StockItem from './pages/stock/StockItem';
 import { APPLE, GOOGLE_VOICE } from './pages/stock/config';
 import AccountsList from './pages/accounts/AccountsList';
 import AccountEditor from './pages/accounts/AccountEditor';
+import AccountCategories from './pages/accounts/AccountCategories';
 import VerificationList from './pages/verification/VerificationList';
 import VerificationEditor from './pages/verification/VerificationEditor';
 import PricingPage from './pages/pricing/PricingPage';
@@ -111,6 +112,7 @@ if (root) {
                     { path: 'google-voice/:id', element: <StockItem key="gv" kind={GOOGLE_VOICE} /> },
                     { path: 'accounts', element: <AccountsList /> },
                     { path: 'accounts/:id', element: <AccountEditor /> },
+                    { path: 'account-categories', element: <AccountCategories /> },
                     { path: 'verification', element: <VerificationList /> },
                     { path: 'verification/:id', element: <VerificationEditor /> },
                     { path: 'pricing', element: <PricingPage /> },

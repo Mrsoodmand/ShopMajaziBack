@@ -8,6 +8,7 @@ use App\Models\Blog;
 use App\Models\Category;
 use App\Models\Comment;
 use App\Models\GoogleVoice;
+use App\Services\AccountCategories;
 use App\Services\AccountOrders;
 use App\Services\VerificationOrders;
 use App\Services\AppleIds;
@@ -89,6 +90,10 @@ class StorefrontController extends Controller
         return $this->success([
             'accounts' => $Products->map(fn($Product) => $Accounts->product($Product, $Plans->get($Product->id, collect()), $Rate))
                 ->filter()->values(),
+            // The shelves on /accounts, in the admin's order (admin › دسته‌بندی‌ها).
+            'categories' => collect(AccountCategories::all())->map(fn($c) => [
+                'id' => $c['slug'], 'name' => $c['name'], 'name_en' => $c['name_en'], 'icon' => $c['icon'], 'description' => $c['description'],
+            ])->values(),
         ]);
     }
 

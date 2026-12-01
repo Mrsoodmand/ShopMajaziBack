@@ -34,8 +34,7 @@ class AccountOrders
 {
     public const TYPE = 7;
 
-    // Storefront categories (the tabs on /accounts). Empty = "other".
-    public const CATEGORIES = ['ai', 'video', 'music', 'design', 'work', 'trading', 'social', 'other'];
+    // Storefront categories: App\Services\AccountCategories (admin › دسته‌بندی‌ها). Empty or unknown = «سایر».
     // own: we activate it on the buyer's account and only need its email / username; login: we need the buyer's
     // login to activate it; ready: we deliver a ready account.
     public const ACTIVATIONS = ['own', 'login', 'ready'];
@@ -270,7 +269,7 @@ class AccountOrders
             'en_name' => trim((string)($Info['en_name'] ?? '')) ?: null,
             'tagline' => trim((string)($Info['tagline'] ?? '')) ?: null,
             'tagline_en' => trim((string)($Info['tagline_en'] ?? '')) ?: null,
-            'category' => in_array($Info['category'] ?? null, self::CATEGORIES, true) ? $Info['category'] : 'other',
+            'category' => AccountCategories::of($Info['category'] ?? null),
             'color' => preg_match('/^#[0-9a-f]{6}$/i', (string)($Info['color'] ?? '')) ? strtolower($Info['color']) : null,
             'image' => $this->assetPath($Info['image_gallery'] ?? null),
             'activation' => in_array($Info['activation'] ?? null, self::ACTIVATIONS, true) ? $Info['activation'] : $this->guessActivation($Fields),

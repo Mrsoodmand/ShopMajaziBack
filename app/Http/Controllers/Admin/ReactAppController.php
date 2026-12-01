@@ -137,6 +137,7 @@ class ReactAppController extends Controller
                     ]))] : null,
                     $can(['accounts-list', 'accounts-create-edit']) ? ['label' => 'اکانت‌های خارجی', 'icon' => 'accounts', 'children' => [
                         ['label' => 'لیست اکانت‌ها', 'to' => '/accounts'],
+                        ['label' => 'دسته‌بندی‌ها', 'to' => '/account-categories'],
                         ['label' => 'درخواست اکانت', 'to' => '/account-requests', 'badge' => 'accountRequests'],
                         $orders(7),
                     ]] : null,

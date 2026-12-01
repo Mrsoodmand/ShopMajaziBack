@@ -29,6 +29,7 @@ type Account = {
     withPlans: boolean;
     amount: AmountRow[];
     amountCurrencies?: AmountCurrency[];
+    categories?: { slug: string; name: string }[];
     currency: 'dollar' | 'toman';
     commission: string;
     // Its own profit on the market dollar; '' = the dollar's profit (admin › ارزها و سود).
@@ -103,9 +104,12 @@ const labels: Record<string, string> = {
     'fields.name': 'نام فنی', 'fields.title': 'عنوان', 'fields.options': 'گزینه‌ها', 'notes.label': 'عنوان', 'notes.value': 'مقدار',
 };
 
-const CATEGORIES: [string, string][] = [
-    ['', 'سایر'], ['ai', 'هوش مصنوعی'], ['video', 'ویدیو'], ['music', 'موسیقی'], ['design', 'طراحی'], ['work', 'کار و آموزش'], ['trading', 'ترید'], ['social', 'شبکه اجتماعی'],
-];
+// The category select: admin › دسته‌بندی‌ها ('' and 'other' are both «سایر»).
+const categoryOptions = (form: Account): [string, string][] => {
+    const list = form.categories ?? [];
+    const other = list.find((c) => c.slug === 'other')?.name ?? 'سایر';
+    return [['', other], ...list.filter((c) => c.slug !== 'other').map((c): [string, string] => [c.slug, c.name])];
+};
 const ACTIVATIONS: [string, string][] = [
     ['', 'خودکار (از فیلدها)'],
     ['own', 'روی حساب خریدار، بدون رمز'],
@@ -301,8 +305,8 @@ export default function AccountEditor() {
                     </Field>
                     <Field label="دسته" optional error={err('category')}>
                         {(p) => (
-                            <select {...p} className="field" value={form.category} onChange={(e) => set({ category: e.target.value })}>
-                                {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                            <select {...p} className="field" value={form.category === 'other' ? '' : form.category} onChange={(e) => set({ category: e.target.value })}>
+                                {categoryOptions(form).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                             </select>
                         )}
                     </Field>

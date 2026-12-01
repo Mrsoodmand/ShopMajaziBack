@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\Concerns\AdminApi;
 use App\Http\Controllers\Controller;
 use App\Models\Plan;
 use App\Models\Product;
+use App\Services\AccountCategories;
 use App\Services\AccountOrders;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,8 @@ class AccountApiController extends Controller
     private function rates(): array
     {
         return [
+            // The category select (admin › دسته‌بندی‌ها); '' = «سایر».
+            'categories' => collect(AccountCategories::all())->map(fn ($c) => ['slug' => $c['slug'], 'name' => $c['name']])->values(),
             'amountCurrencies' => collect(AccountOrders::AMOUNT_CURRENCIES)->map(fn ($c, $id) => [
                 'id' => $id, 'name' => $c['name'], 'sign' => $c['sign'], 'market' => (int) round(\App\Services\Pricing::market($id)),
                 'profit' => (float) \App\Services\Pricing::currencyProfit($id),
@@ -185,7 +188,7 @@ class AccountApiController extends Controller
             'enName' => 'nullable|string|max:120',
             'tagline' => 'nullable|string|max:160',
             'taglineEn' => 'nullable|string|max:160',
-            'category' => ['nullable', Rule::in(array_merge([''], AccountOrders::CATEGORIES))],
+            'category' => ['nullable', Rule::in(array_merge([''], AccountCategories::slugs()))],
             'color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'activation' => ['nullable', Rule::in(array_merge([''], AccountOrders::ACTIVATIONS))],
             'delivery' => 'nullable|string|max:80',
