@@ -517,8 +517,12 @@ class StorefrontController extends Controller
      */
     public function seo(PageSeo $Seo): JsonResponse
     {
+        $Pages = $Seo->all();
+        $Row = $Seo->row('verify');
+        $Pages['verify']['content'] = $Row?->long_detail ?: null;
+
         return $this->success([
-            'pages' => (object)collect($Seo->all())
+            'pages' => (object)collect($Pages)
                 ->map(fn($Page) => array_filter(['image' => $this->assetPath($Page['image'])] + $Page, fn($Value) => $Value !== null))
                 ->filter()->all(),
         ]);

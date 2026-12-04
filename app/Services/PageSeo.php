@@ -23,6 +23,7 @@ class PageSeo
         'apple-id-usa' => ['label' => 'اپل آیدی آماده', 'path' => '/apple-id/usa', 'group' => 'اپل آیدی'],
         'apple-id-custom' => ['label' => 'اپل آیدی سفارشی', 'path' => '/apple-id/custom', 'group' => 'اپل آیدی'],
         'accounts' => ['label' => 'اشتراک‌ها', 'path' => '/accounts', 'group' => 'اشتراک‌ها', 'legacy' => 7],
+        'verify' => ['label' => 'وریفای حساب', 'path' => '/verify', 'group' => 'اشتراک‌ها'],
         'telegram-stars' => ['label' => 'استارز تلگرام', 'path' => '/telegram/stars', 'group' => 'تلگرام'],
         'telegram-premium' => ['label' => 'پریمیوم تلگرام', 'path' => '/telegram/premium', 'group' => 'تلگرام'],
         'telegram-ads' => ['label' => 'تبلیغات تلگرام', 'path' => '/telegram/ads', 'group' => 'تلگرام'],
