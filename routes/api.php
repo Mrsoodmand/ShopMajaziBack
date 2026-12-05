@@ -38,6 +38,9 @@ Route::group(['prefix' => 'v1/storefront'], function () {
     Route::get('telegram-stars', 'Api\StorefrontController@telegramStars');
     Route::get('apple-id', 'Api\StorefrontController@appleId');
     Route::get('prices', 'Api\StorefrontController@prices');
+    Route::get('chat/status', 'Api\ChatController@status'); // whether the storefront shows the assistant (admin switch)
+    Route::get('chat/categories', 'Api\ChatController@categories');
+    Route::post('chat', 'Api\ChatController@chat')->middleware('throttle:' . config('chatbot.limits.per_minute', 8) . ',1'); // shopping assistant (config/chatbot.php)
     Route::get('picks', 'Api\StorefrontController@picks'); // header menu + home items, cached until the admin saves one
     Route::get('seo', 'Api\StorefrontController@seo');
     // Customer comments (StorefrontCommentController): approved ones to read, new ones wait for the admin.

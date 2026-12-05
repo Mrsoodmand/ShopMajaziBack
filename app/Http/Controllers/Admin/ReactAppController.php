@@ -41,8 +41,8 @@ class ReactAppController extends Controller
     }
 
     /**
-     * The numbers beside «سفارش‌ها» and «تیکت‌ها» in the sidebar: orders that need action and tickets waiting for a
-     * reply. Rendered into the page and refreshed by GET /admin/api/menu-counts; each is left out without its permission.
+     * The numbers beside sidebar links: orders that need action, tickets waiting for a reply, unread contact messages.
+     * Rendered into the page and refreshed by GET /admin/api/menu-counts; each is left out without its permission.
      */
     public static function menuCounts($admin): array
     {
@@ -56,6 +56,9 @@ class ReactAppController extends Controller
         }
         if ($isSuper || $admin->hasAnyPermission(['tickets-list'])) {
             $counts['tickets'] = \App\Models\Ticket::whereIn('status', TicketApiController::WAITING)->count();
+        }
+        if ($isSuper || $admin->hasAnyPermission(['contact-messages'])) {
+            $counts['contactMessages'] = ContactMessageApiController::unreadCount();
         }
 
         return $counts;
@@ -102,6 +105,7 @@ class ReactAppController extends Controller
                     $can(['users-list', 'users-detail', 'edit-user']) ? ['label' => 'حساب‌های سازمانی', 'icon' => 'organization', 'to' => '/organizations'] : null,
                     $can(['tickets-list']) ? ['label' => 'تیکت‌ها', 'icon' => 'tickets', 'to' => '/tickets', 'badge' => 'tickets'] : null,
                     $can(['comments-list', 'accept-comment']) ? ['label' => 'نظرها', 'icon' => 'comments', 'to' => '/comments'] : null,
+                    $can(['contact-messages']) ? ['label' => 'پیام‌های تماس با ما', 'icon' => 'contact', 'to' => '/contact-messages', 'badge' => 'contactMessages'] : null,
                 ])),
             ],
             [
@@ -168,6 +172,7 @@ class ReactAppController extends Controller
                 $isSuper ? ['label' => 'معرفی دوستان', 'icon' => 'referral', 'to' => '/referral'] : null,
                 $isSuper ? ['label' => 'مدیریت کش', 'icon' => 'cache', 'to' => '/cache'] : null,
                 $isSuper ? ['label' => 'کپچا', 'icon' => 'captcha', 'to' => '/captcha'] : null,
+                $isSuper ? ['label' => 'دستیار هوشمند', 'icon' => 'chatbot', 'to' => '/chatbot'] : null,
                 $isSuper ? ['label' => 'پیامک', 'icon' => 'sms', 'to' => '/sms'] : null,
                 $isSuper ? ['label' => 'نقش‌ها و دسترسی‌ها', 'icon' => 'roles', 'to' => '/roles'] : null,
                 $isSuper ? ['label' => 'مدیران', 'icon' => 'admins', 'to' => '/admins'] : null,

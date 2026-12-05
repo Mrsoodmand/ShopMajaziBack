@@ -1,13 +1,9 @@
 {
-  "_styles-DfLY0bbH.css": {
-    "file": "assets/styles-DfLY0bbH.css",
-    "src": "_styles-DfLY0bbH.css"
-  },
-  "_styles-jBz0MFKz.js": {
-    "file": "assets/styles-jBz0MFKz.js",
+  "_styles-CuvRxa0G.js": {
+    "file": "assets/styles-CuvRxa0G.js",
     "name": "styles",
     "css": [
-      "assets/styles-DfLY0bbH.css"
+      "assets/styles-DCvRNmXH.css"
     ],
     "assets": [
       "assets/Estedad-FD-Regular-WBK81_Q2.woff2",
@@ -15,6 +11,10 @@
       "assets/Estedad-FD-SemiBold-D60cNTZk.woff2",
       "assets/Estedad-FD-Bold-CrLpJ6Of.woff2"
     ]
+  },
+  "_styles-DCvRNmXH.css": {
+    "file": "assets/styles-DCvRNmXH.css",
+    "src": "_styles-DCvRNmXH.css"
   },
   "resources/admin/fonts/Estedad-FD-Bold.woff2": {
     "file": "assets/Estedad-FD-Bold-CrLpJ6Of.woff2",
@@ -33,21 +33,21 @@
     "src": "resources/admin/fonts/Estedad-FD-SemiBold.woff2"
   },
   "resources/admin/login.tsx": {
-    "file": "assets/login-lGGq_ZV4.js",
+    "file": "assets/login-BH9VrXYk.js",
     "name": "login",
     "src": "resources/admin/login.tsx",
     "isEntry": true,
     "imports": [
-      "_styles-jBz0MFKz.js"
+      "_styles-CuvRxa0G.js"
     ]
   },
   "resources/admin/main.tsx": {
-    "file": "assets/main-Ci6e9_kZ.js",
+    "file": "assets/main-DMMw98jq.js",
     "name": "main",
     "src": "resources/admin/main.tsx",
     "isEntry": true,
     "imports": [
-      "_styles-jBz0MFKz.js"
+      "_styles-CuvRxa0G.js"
     ]
   }
 }

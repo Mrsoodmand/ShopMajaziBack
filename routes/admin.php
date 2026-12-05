@@ -125,6 +125,13 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
         Route::post('comments/{id}/reply', 'Admin\CommentApiController@reply')->whereNumber('id');
     });
 
+    // Messages from the /contact-us form (ContactMessageApiController).
+    Route::middleware('role_or_permission:super-admin|contact-messages')->group(function () {
+        Route::get('contact-messages', 'Admin\ContactMessageApiController@index')->name('contact-messages');
+        Route::post('contact-messages/bulk', 'Admin\ContactMessageApiController@bulk');
+        Route::post('contact-messages/{id}/status', 'Admin\ContactMessageApiController@setStatus')->whereNumber('id');
+    });
+
     Route::middleware('role_or_permission:super-admin|tickets-list')->group(function () {
         Route::get('tickets', 'Admin\TicketApiController@index')->name('tickets');
         Route::get('tickets/{id}', 'Admin\TicketApiController@show')->whereNumber('id');
@@ -172,6 +179,9 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
         // کپچا: which captcha the public forms use (App\Services\Captcha).
         Route::get('captcha', 'Admin\CaptchaApiController@index')->name('captcha');
         Route::post('captcha', 'Admin\CaptchaApiController@save');
+        // دستیار هوشمند: the storefront shopping assistant on/off (App\Services\Chatbot\ChatSwitch).
+        Route::get('chatbot', 'Admin\ChatbotApiController@index')->name('chatbot');
+        Route::post('chatbot', 'Admin\ChatbotApiController@save');
         Route::get('pricing', 'Admin\PricingApiController@index')->name('pricing');
         Route::post('pricing', 'Admin\PricingApiController@save');
         Route::post('pricing/refresh', 'Admin\PricingApiController@refresh');

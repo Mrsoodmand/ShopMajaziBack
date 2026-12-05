@@ -31,6 +31,7 @@ import VerificationEditor from './pages/verification/VerificationEditor';
 import PricingPage from './pages/pricing/PricingPage';
 import CachePage from './pages/cache/CachePage';
 import CaptchaPage from './pages/captcha/CaptchaPage';
+import ChatbotPage from './pages/chatbot/ChatbotPage';
 import SmsPage from './pages/sms/SmsPage';
 import GatewaysPage from './pages/gateways/GatewaysPage';
 import ExternalCardsPage from './pages/cards/ExternalCardsPage';
@@ -40,6 +41,7 @@ import IpLocationPage from './pages/ip/IpLocationPage';
 import TicketsPage from './pages/tickets/TicketsPage';
 import TicketDetail from './pages/tickets/TicketDetail';
 import CommentsPage from './pages/comments/CommentsPage';
+import ContactMessagesPage from './pages/contact/ContactMessagesPage';
 import PostsList from './pages/posts/PostsList';
 import PostEditor from './pages/posts/PostEditor';
 import PagesList from './pages/pages/PagesList';
@@ -118,6 +120,7 @@ if (root) {
                     { path: 'pricing', element: <PricingPage /> },
                     { path: 'cache', element: <CachePage /> },
                     { path: 'captcha', element: <CaptchaPage /> },
+                    { path: 'chatbot', element: <ChatbotPage /> },
                     { path: 'sms', element: <SmsPage /> },
                     { path: 'payment-gateways', element: <GatewaysPage /> },
                     { path: 'external-cards', element: <ExternalCardsPage /> },
@@ -127,6 +130,7 @@ if (root) {
                     { path: 'tickets', element: <TicketsPage /> },
                     { path: 'tickets/:id', element: <TicketDetail /> },
                     { path: 'comments', element: <CommentsPage /> },
+                    { path: 'contact-messages', element: <ContactMessagesPage /> },
                     { path: 'blog', element: <PostsList key="blog" kind="blog" /> },
                     { path: 'blog/:id', element: <PostEditor key="blog" kind="blog" /> },
                     { path: 'news', element: <PostsList key="news" kind="news" /> },

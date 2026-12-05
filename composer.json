@@ -9,6 +9,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.2",
+        "anthropic-ai/sdk": "^1.17",
         "bacon/bacon-qr-code": "^2.0",
         "ckfinder/ckfinder-laravel-package": "^5.0",
         "guzzlehttp/guzzle": "^7.2",

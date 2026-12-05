@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
-import { AppWindow, ArrowLeftRight, CalendarDays, ChevronDown, Monitor, UserRound, Moon, Sun, FileText, Globe, Handshake, House, Landmark, LogOut, Menu, MessageSquareText, Mic, Newspaper, PanelsTopLeft, Phone, ReceiptText, Images, Scale, SearchCheck, ShieldCheck, Smartphone, Sparkles, Ticket, UserCog, Users, X, type LucideIcon, BadgePercent, DatabaseZap, Bot, BadgeCheck, Building2, MessageSquareMore, CreditCard, Gift } from 'lucide-react';
+import { AppWindow, ArrowLeftRight, CalendarDays, ChevronDown, Monitor, UserRound, Moon, Sun, FileText, Globe, Handshake, House, Landmark, LogOut, Menu, MessageSquareText, Mic, Newspaper, PanelsTopLeft, Phone, ReceiptText, Images, Scale, SearchCheck, ShieldCheck, Smartphone, Sparkles, Ticket, UserCog, Users, X, type LucideIcon, BadgePercent, DatabaseZap, Bot, BadgeCheck, Building2, MessageSquareMore, CreditCard, Gift, Mail, BotMessageSquare } from 'lucide-react';
 import { useBoot, type MenuLink } from '../lib/boot';
 import { getJson } from '../lib/api';
 import { useTheme, type ThemeChoice } from '../lib/theme';
@@ -22,6 +22,7 @@ const icons: Record<string, LucideIcon> = {
     users: Users,
     tickets: Ticket,
     comments: MessageSquareText,
+    contact: Mail,
     blog: FileText,
     news: Newspaper,
     pages: PanelsTopLeft,
@@ -36,6 +37,7 @@ const icons: Record<string, LucideIcon> = {
     sms: MessageSquareMore,
     card: CreditCard,
     referral: Gift,
+    chatbot: BotMessageSquare,
 };
 
 // One easing for the rail: quick to start, soft to land.
