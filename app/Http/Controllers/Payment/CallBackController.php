@@ -106,10 +106,9 @@ class CallBackController extends Controller
                             $payment->save();
 
                             if ($payment->type == 1) {
+                                // The order waits for the buyer, who can pay it from their orders (App\Services\WaitingOrders).
                                 $Order = Order::find($payment->order_id);
-                                $Order->pay_status = 'failed';
-                                $Order->status = 'failed';
-                                $Order->save();
+                                app(\App\Services\WaitingOrders::class)->keep($Order, $Verify->message ?: 'تأیید نشد');
                                 $Id = $Order->id;
                             }elseif($payment->type == 3) {
                                 $Id = $payment->id;
@@ -133,9 +132,7 @@ class CallBackController extends Controller
 
                         if ($payment->type == 1) {
                             $Order = Order::find($payment->order_id);
-                            $Order->pay_status = 'failed';
-                            $Order->status = 'failed';
-                            $Order->save();
+                            app(\App\Services\WaitingOrders::class)->keep($Order, 'لغو در درگاه');
                             $Id = $Order->id;
                         }elseif($payment->type == 3) {
                             $Id = $payment->id;
@@ -158,10 +155,9 @@ class CallBackController extends Controller
                     $payment->save();
 
                     if ($payment->type == 1) {
+                        // Someone else came back with this payment: the owner's order keeps waiting for them.
                         $Order = Order::find($payment->order_id);
-                        $Order->pay_status = 'failed';
-                        $Order->status = 'failed';
-                        $Order->save();
+                        app(\App\Services\WaitingOrders::class)->keep($Order, 'بازگشت با حساب دیگر');
                         $Id = $Order->id;
                     }elseif($payment->type == 3) {
                         $Id = $payment->id;

@@ -155,6 +155,8 @@ class StorefrontCartController extends Controller
                     return $this->fail('قیمت سبد خرید تغییر کرده است. لطفا مبلغ جدید را بررسی کنید.', 'price_changed', 409, ['cart' => $this->cartData($Cart->fresh())]);
                 }
                 $Lines = $Items->map(fn($i) => ['line' => $i->id, 'kind' => $i->kind, 'payload' => $i->payload, 'label' => $i->label, 'price' => $i->price, 'order_id' => null, 'result' => null, 'message' => null])->values()->all();
+                // Orders left waiting by an earlier failed cart payment: this checkout buys the cart instead.
+                app(\App\Services\WaitingOrders::class)->supersede($User->id);
 
                 if ($Method === 'wallet') {
                     if ($this->wallet($User->fresh()) < $Total) {
@@ -232,6 +234,8 @@ class StorefrontCartController extends Controller
                 $Payment->error = 'لغو شده توسط کاربر';
                 $Payment->save();
                 $Checkout->update(['status' => 'cancelled']);
+                // Each line waits in the buyer's orders, to pay later (App\Services\WaitingOrders).
+                app(\App\Services\WaitingOrders::class)->fromCart($Checkout->fresh(), 'لغو در درگاه');
             }
             return $this->back('cancelled', $Checkout->id);
         }
@@ -249,6 +253,7 @@ class StorefrontCartController extends Controller
                         $Payment->details = $Label;
                         $Payment->save();
                         $Checkout->update(['status' => 'failed']);
+                        app(\App\Services\WaitingOrders::class)->fromCart($Checkout->fresh(), $Verify->message ?: 'تأیید نشد');
                         return $this->back('failed', $Checkout->id);
                     }
                     $Payment->refId = $Verify->refId;

@@ -119,11 +119,19 @@ class StorefrontPanelController extends Controller
         if (is_null($Order) || $Charges->due($Order) <= 0) {
             return $this->fail('پرداختی برای این سفارش باقی نمانده است.', 'nothing_due', 404);
         }
+        // An order whose bank payment failed (App\Services\WaitingOrders): numbers, Apple IDs and Google Voice are
+        // priced again and checked for stock first.
+        $Waiting = app(\App\Services\WaitingOrders::class);
+        [$Fresh, $Code, $Message] = $Waiting->requote($Order);
+        if (!$Fresh) {
+            return $this->fail($Message, $Code, 409, ['wallet' => $this->wallet($User), 'due' => $Charges->due($Order->fresh())]);
+        }
         if ($request->input('method') !== 'card') {
             [$Ok, $Code, $Message] = $Charges->pay($User, $Order);
             if (!$Ok) {
                 return $this->fail($Message, $Code, $Code === 'busy' ? 429 : 400, ['wallet' => $this->wallet($User->fresh()), 'due' => $Charges->due($Order)]);
             }
+            $Waiting->deliver($Order);
             Auth::guard('user')->setUser($User->fresh()); // the wallet changed: answer with the new balance
             return $this->ok($this->order($Order->id)->getData(true)['data'], $Message);
         }
@@ -198,6 +206,7 @@ class StorefrontPanelController extends Controller
                     $Payment->save();
                     if ($Direct) { // safe to repeat: only unpaid charges, the leftover once
                         $Charges->paidByCard($Payment, Order::find($Charge->order_id));
+                        app(\App\Services\WaitingOrders::class)->deliver(Order::find($Charge->order_id));
                     } elseif ($Verify->ok) { // verified now, not by an earlier callback: credit once
                         $Owner = \App\User::find($Payment->user_id);
                         $Owner->wallet = $Payment->price + $Owner->wallet;
@@ -210,6 +219,9 @@ class StorefrontPanelController extends Controller
                 }
                 // The money is in the wallet now; pay the order as its owner (the session may have run out at the bank).
                 [$Ok] = $Charges->pay(\App\User::find($Payment->user_id), $Order);
+                if ($Ok) {
+                    app(\App\Services\WaitingOrders::class)->deliver($Order);
+                }
                 return $this->chargeBack($Ok ? 'ok' : 'wallet', $Order->id);
             });
         } catch (\Illuminate\Contracts\Cache\LockTimeoutException $e) {
@@ -614,6 +626,8 @@ class StorefrontPanelController extends Controller
             'paid' => $c->status === 'paid', 'at' => $this->iso($c->paid_at ?? $c->created_at),
         ])->values()->all();
         $Data['due'] = (int)$Charges->where('status', 'unpaid')->sum('price');
+        // Waiting because the bank payment didn't go through, not an order support made (App\Services\WaitingOrders).
+        $Data['bank_failed'] = $Order->status === 'waiting to pay' && $Charges->contains(fn($c) => $c->kind === 'order' && $c->status === 'unpaid' && $c->admin_id === null);
         $Data['cancellable'] = app(OrderCharges::class)->cancellable($Order);
         $Data['night_call'] = $Order->night_call === null ? null : (bool)$Order->night_call;
         if ($Type === OrderCharges::TYPE) {

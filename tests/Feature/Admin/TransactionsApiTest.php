@@ -274,6 +274,23 @@ class TransactionsApiTest extends AdminTestCase
         $this->getJson("/admin/api/transactions/$id")->assertJsonPath('can.complete', false);
     }
 
+    public function test_complete_pays_the_order_that_was_waiting_on_the_payment(): void
+    {
+        $this->actingAsAdmin();
+        $user = $this->user(['wallet' => 0]);
+        $orderId = $this->order($user, ['type' => 2, 'price' => 1000, 'status' => 'waiting to pay', 'pay_status' => 'waiting to pay']);
+        DB::table('order_charges')->insert(['order_id' => $orderId, 'user_id' => $user->id, 'kind' => 'order', 'title' => 'مبلغ سفارش', 'price' => 1000, 'admin_id' => null, 'status' => 'unpaid', 'created_at' => now(), 'updated_at' => now()]);
+        $id = $this->bankPayment($user, ['type' => 1, 'order_id' => $orderId, 'status' => '-4', 'price' => 1000]);
+        $this->fakeZibal(1, 10000);
+
+        $this->postJson("/admin/api/transactions/$id/complete", ['note' => 'بانک تأیید کرده'])->assertOk()->assertJsonPath('orders', [$orderId]);
+
+        $order = DB::table('orders')->find($orderId);
+        $this->assertSame(['pending', 'Complete'], [$order->status, $order->pay_status]);
+        $this->assertSame(0, (int) $user->fresh()->wallet); // credited, then the order took it
+        $this->assertSame('Complete', DB::table('payments')->where('id', $id)->value('status'));
+    }
+
     public function test_complete_is_refused_when_the_bank_did_not_take_the_money_or_the_amount_differs(): void
     {
         $this->actingAsAdmin();

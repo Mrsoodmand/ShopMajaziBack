@@ -324,7 +324,8 @@ class TransactionApiController extends Controller
 
     /**
      * «تکمیل»: a bank payment the bank confirms as paid but that is marked failed here (e.g. -4 from the amount
-     * check): marks it paid with the bank's ref and card and adds its amount to the customer's wallet, once.
+     * check): marks it paid with the bank's ref and card and adds its amount to the customer's wallet, once. Orders
+     * waiting on it are then paid from the wallet and delivered (WaitingOrders::payFrom).
      * The bank is asked again here; the browser's answer isn't trusted.
      */
     public function complete(Request $request, $id)
@@ -393,6 +394,13 @@ class TransactionApiController extends Controller
         }
         if (isset($result['error'])) {
             return response()->json(['error' => [$result['error']]], $result['code']);
+        }
+        // Orders that were left waiting on this payment (App\Services\WaitingOrders) are paid from that money now
+        // and delivered; virtual numbers stay for the buyer to pay when they're ready.
+        $Paid = app(\App\Services\WaitingOrders::class)->payFrom($payment->fresh());
+        if ($Paid) {
+            $result['success'] .= ' سفارش ' . implode('، ', array_map(fn ($o) => "#$o", $Paid)) . ' از همین مبلغ پرداخت و ثبت شد.';
+            $result['orders'] = $Paid;
         }
         return response()->json($result);
     }

@@ -672,7 +672,7 @@ function BankCheck({ t, onDone }: { t: Transaction; onDone: (message: string) =>
                     {canComplete && (
                         <form onSubmit={review} noValidate className="mt-3">
                             <p className="mb-2 text-[13px] text-body">
-                                بانک پرداخت را تأیید کرده ولی سایت آن را ناموفق ثبت کرده است. با تکمیل، تراکنش «موفق» می‌شود و مبلغ به کیف پول کاربر اضافه می‌شود.
+                                بانک پرداخت را تأیید کرده ولی سایت آن را ناموفق ثبت کرده است. با تکمیل، تراکنش «موفق» می‌شود و مبلغ به کیف پول کاربر اضافه می‌شود؛ سفارش‌هایی که منتظر این پرداخت مانده‌اند (به‌جز شماره مجازی) از همان مبلغ پرداخت و ثبت می‌شوند.
                             </p>
                             <label htmlFor={`${id}-note`} className="mb-1 block font-medium">
                                 توضیح
