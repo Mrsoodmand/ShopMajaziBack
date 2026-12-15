@@ -80,8 +80,9 @@ class ZibalGateway implements Gateway
         }
         $result = (int) ($res['result'] ?? 0);
         if (in_array($result, [100, 201], true)) {
-            // The amount paid must be the payment's amount (Rial).
-            if (isset($res['amount']) && (int) $res['amount'] !== $rial) {
+            // The amount paid must be the payment's amount (Rial). A difference under AMOUNT_TOLERANCE is accepted:
+            // payments.price was a FLOAT, read back rounded (11,604,350 toman came back as 11,604,400).
+            if (isset($res['amount']) && abs((int) $res['amount'] - $rial) >= GatewayManager::AMOUNT_TOLERANCE) {
                 return new VerifyResult(false, code: 'amount', message: 'مبلغ پرداخت‌شده با مبلغ سفارش یکسان نیست. با پشتیبانی تماس بگیرید.');
             }
             return new VerifyResult($result === 100, $result === 201, isset($res['refNumber']) ? (string) $res['refNumber'] : null,
@@ -91,5 +92,38 @@ class ZibalGateway implements Gateway
         $message = ($result === 202 && $status !== null ? (self::STATUS[$status] ?? null) : null)
             ?? self::VERIFY_ERRORS[$result] ?? 'پرداخت تایید نشد. اگر مبلغی کسر شده، تا ۷۲ ساعت بازمی‌گردد.';
         return new VerifyResult(false, code: (string) $result, message: $message);
+    }
+
+    /** /v1/inquiry; a payment in status 2 (paid, not verified) is verified first. */
+    public function inquire(string $merchant, string $reference, int $rial): InquiryResult
+    {
+        $ask = function () use ($merchant, $reference) {
+            return Http::connectTimeout(10)->timeout(25)->acceptJson()->asJson()
+                ->post(self::BASE . '/v1/inquiry', ['merchant' => $merchant, 'trackId' => (int) $reference])->json();
+        };
+        try {
+            $res = $ask();
+            if ((int) ($res['result'] ?? 0) === 100 && (int) ($res['status'] ?? 0) === 2) {
+                Http::connectTimeout(10)->timeout(25)->acceptJson()->asJson()
+                    ->post(self::BASE . '/v1/verify', ['merchant' => $merchant, 'trackId' => (int) $reference]);
+                $res = $ask();
+            }
+        } catch (Throwable $e) {
+            return new InquiryResult(false, message: 'Zibal: ' . $e->getMessage());
+        }
+        $result = (int) ($res['result'] ?? 0);
+        if ($result !== 100) {
+            return new InquiryResult(false, message: "Zibal ($result): " . (self::VERIFY_ERRORS[$result] ?? ($res['message'] ?? 'پاسخی از درگاه دریافت نشد.')));
+        }
+        $status = (int) ($res['status'] ?? 0);
+        $paidAt = !empty($res['paidAt']) ? date('Y-m-d H:i:s', strtotime((string) $res['paidAt'])) : null;
+        return new InquiryResult(
+            $status === 1,
+            isset($res['amount']) ? (int) $res['amount'] : null,
+            isset($res['refNumber']) ? (string) $res['refNumber'] : null,
+            $res['cardNumber'] ?? null,
+            $paidAt,
+            self::STATUS[$status] ?? "وضعیت $status",
+        );
     }
 }

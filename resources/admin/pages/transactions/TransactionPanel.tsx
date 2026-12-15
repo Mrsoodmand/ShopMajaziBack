@@ -6,7 +6,7 @@ import { useBoot } from '../../lib/boot';
 import { toman } from '../../lib/format';
 import { OrderStatus, PayStatus } from '../../components/Status';
 import { CopyButton, ErrorState, FieldError, Notice, Row } from '../../components/ui';
-import { gateName, MISMATCH, type Transaction } from './types';
+import { gateName, MISMATCH, SETTABLE, type BankInquiry, type Transaction } from './types';
 
 /**
  * The end column of the transactions screen: one transaction, its customer and order, and what can be done
@@ -91,6 +91,7 @@ export default function TransactionPanel({
                         </div>
                     )}
                     {t.status === MISMATCH && t.type === '3' && <Mismatch t={t} onDone={done} />}
+                    {t.can.inquire && t.status !== 'Complete' && t.status !== MISMATCH && <BankCheck key={t.id} t={t} onDone={done} />}
 
                     <Section title="جزئیات پرداخت">
                         <dl className="m-0">
@@ -182,6 +183,12 @@ export default function TransactionPanel({
                                 </p>
                             )}
                             {t.can.refund && <Refund t={t} onDone={done} />}
+                        </Section>
+                    )}
+
+                    {t.can.status && (
+                        <Section title="تغییر وضعیت">
+                            <StatusChange key={t.id} t={t} onDone={done} />
                         </Section>
                     )}
 
@@ -541,6 +548,295 @@ function Refund({ t, onDone }: { t: Transaction; onDone: (message: string) => vo
                     بررسی عودت
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={() => setStep('idle')}>
+                    انصراف
+                </button>
+            </div>
+        </form>
+    );
+}
+
+/* ---------- استعلام از بانک: ask the gateway; complete a payment the bank took but the site marked failed ---------- */
+
+function BankCheck({ t, onDone }: { t: Transaction; onDone: (message: string) => void }) {
+    const { csrfToken } = useBoot();
+    const [bank, setBank] = useState<BankInquiry | null>(null);
+    const [note, setNote] = useState('');
+    const [step, setStep] = useState<'form' | 'confirm'>('form');
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState<'ask' | 'complete' | null>(null);
+    const id = useId();
+    const noteRef = useRef<HTMLTextAreaElement>(null);
+    const confirmRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (step === 'confirm') confirmRef.current?.focus();
+    }, [step]);
+
+    async function ask() {
+        setBusy('ask');
+        setError(null);
+        setStep('form');
+        try {
+            setBank(await postJson<BankInquiry>(`/admin/api/transactions/${t.id}/inquire`, csrfToken, {}));
+        } catch (err) {
+            setError((err as ApiError).message);
+        } finally {
+            setBusy(null);
+        }
+    }
+
+    function review(e: FormEvent) {
+        e.preventDefault();
+        if (!note.trim()) {
+            setError('توضیح را بنویسید؛ در تاریخچه تراکنش ثبت می‌شود.');
+            noteRef.current?.focus();
+            return;
+        }
+        setError(null);
+        setStep('confirm');
+    }
+
+    async function complete() {
+        setBusy('complete');
+        try {
+            const res = await postJson<{ success: string }>(`/admin/api/transactions/${t.id}/complete`, csrfToken, { note: note.trim() });
+            onDone(res.success);
+        } catch (err) {
+            const e = err as ApiError;
+            setError(e.fields?.note ?? e.message);
+            setStep('form');
+        } finally {
+            setBusy(null);
+        }
+    }
+
+    const wallet = t.customer?.wallet ?? 0;
+    const canComplete = !!bank?.canComplete && t.can.complete;
+
+    return (
+        <section aria-labelledby={`${id}-title`} className="mx-5 mb-5 rounded-xl bg-warn-soft px-4 pt-3 pb-4">
+            <div className="flex items-center justify-between gap-3">
+                <h3 id={`${id}-title`} className="font-bold">
+                    {step === 'confirm' ? 'تکمیل تراکنش را تأیید کنید' : 'استعلام از بانک'}
+                </h3>
+                {step === 'form' && (
+                    <button type="button" className="btn btn-secondary bg-surface text-[13px]" onClick={ask} disabled={busy !== null}>
+                        {busy === 'ask' ? 'در حال استعلام…' : bank ? 'استعلام دوباره' : `استعلام از ${t.gateway || 'درگاه'}`}
+                    </button>
+                )}
+            </div>
+
+            {!bank && !error && (
+                <p className="mt-1 text-[13px] text-body">وضعیت این پرداخت را مستقیم از درگاه بپرسید؛ اگر بانک مبلغ را گرفته باشد، می‌توانید تراکنش را تکمیل کنید.</p>
+            )}
+
+            {bank && step === 'form' && (
+                <>
+                    <dl className="m-0 mt-2">
+                        <Row label="وضعیت در بانک">
+                            <span className={`inline-flex items-center gap-1.5 ${bank.paid ? 'text-primary' : 'text-error'}`}>
+                                {bank.paid ? <CircleCheck aria-hidden size={15} /> : <CircleX aria-hidden size={15} />}
+                                {bank.message}
+                            </span>
+                        </Row>
+                        {bank.amount != null && (
+                            <Row label="مبلغ دریافتی" num>
+                                <span className="inline-flex items-center gap-1.5">
+                                    {toman(bank.amount)}
+                                    {bank.amountMatches === false && <span className="text-[12px] font-bold text-error">متفاوت</span>}
+                                </span>
+                            </Row>
+                        )}
+                        {bank.refId && (
+                            <Row label="کد رهگیری" ltr>
+                                {bank.refId}
+                                <CopyButton value={bank.refId} label="کد رهگیری" />
+                            </Row>
+                        )}
+                        {bank.card && (
+                            <Row label="کارت" ltr>
+                                {bank.card}
+                            </Row>
+                        )}
+                        {bank.paidAt && (
+                            <Row label="زمان پرداخت" ltr>
+                                {bank.paidAt}
+                            </Row>
+                        )}
+                    </dl>
+
+                    {bank.paid && bank.amountMatches === false && (
+                        <p className="mt-2 text-[13px] text-body">مبلغ دریافتی بانک با مبلغ تراکنش یکی نیست؛ تکمیل خودکار ممکن نیست. با «تغییر وضعیت» یا شارژ دستی کیف پول اقدام کنید.</p>
+                    )}
+
+                    {canComplete && (
+                        <form onSubmit={review} noValidate className="mt-3">
+                            <p className="mb-2 text-[13px] text-body">
+                                بانک پرداخت را تأیید کرده ولی سایت آن را ناموفق ثبت کرده است. با تکمیل، تراکنش «موفق» می‌شود و مبلغ به کیف پول کاربر اضافه می‌شود.
+                            </p>
+                            <label htmlFor={`${id}-note`} className="mb-1 block font-medium">
+                                توضیح
+                            </label>
+                            <textarea
+                                ref={noteRef}
+                                id={`${id}-note`}
+                                rows={2}
+                                value={note}
+                                onChange={(e) => {
+                                    setNote(e.target.value);
+                                    setError(null);
+                                }}
+                                className="field resize-y"
+                                placeholder="مثلاً: خطای گرد شدن مبلغ؛ بانک پرداخت را تأیید کرده"
+                                aria-invalid={!!error}
+                                aria-describedby={error ? `${id}-error` : undefined}
+                            />
+                            {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+                            <button type="submit" className="btn btn-secondary mt-3 w-full bg-surface">
+                                بررسی تکمیل
+                            </button>
+                        </form>
+                    )}
+                </>
+            )}
+
+            {bank && step === 'confirm' && (
+                <div role="group" aria-labelledby={`${id}-title`}>
+                    <dl className="m-0 mt-2">
+                        <Row label="مبلغ" num>
+                            {toman(t.price)}
+                        </Row>
+                        <Row label="به کیف پول">
+                            {t.customer?.name || 'بدون نام'}
+                            {t.customer?.mobile && (
+                                <span dir="ltr" className="num block text-end text-[13px] font-normal text-muted">
+                                    {t.customer.mobile}
+                                </span>
+                            )}
+                        </Row>
+                        <Row label="موجودی فعلی" num>
+                            {toman(wallet)}
+                        </Row>
+                        <Row label="موجودی پس از شارژ" num>
+                            {toman(wallet + t.price)}
+                        </Row>
+                        <Row label="توضیح">{note.trim()}</Row>
+                    </dl>
+                    <p className="mt-2 text-[13px] text-body">
+                        تراکنش «موفق» می‌شود، کد رهگیری بانک روی آن ثبت می‌شود و در تاریخچه تراکنش و حساب کاربر می‌آید. این کار برگشت‌پذیر نیست.
+                    </p>
+                    <div className="mt-3 flex gap-2">
+                        <button ref={confirmRef} type="button" className="btn btn-primary flex-1" onClick={complete} disabled={busy !== null}>
+                            {busy === 'complete' ? 'در حال ثبت…' : `تکمیل و شارژ ${toman(t.price)}`}
+                        </button>
+                        <button type="button" className="btn btn-secondary bg-surface" onClick={() => setStep('form')} disabled={busy !== null}>
+                            انصراف
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {error && !canComplete && step === 'form' && <FieldError id={`${id}-error`}>{error}</FieldError>}
+        </section>
+    );
+}
+
+/* ---------- تغییر وضعیت: set the status by hand, with a reason; no money moves ---------- */
+
+function StatusChange({ t, onDone }: { t: Transaction; onDone: (message: string) => void }) {
+    const { csrfToken, labels } = useBoot();
+    const [status, setStatus] = useState<string | null>(null);
+    const [note, setNote] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [open, setOpen] = useState(false);
+    const id = useId();
+    const noteRef = useRef<HTMLInputElement>(null);
+
+    if (!open) {
+        return (
+            <button type="button" className="btn btn-secondary mt-2 w-full" onClick={() => setOpen(true)}>
+                تغییر وضعیت
+            </button>
+        );
+    }
+
+    async function save(e: FormEvent) {
+        e.preventDefault();
+        if (!status) {
+            setError('وضعیت جدید را انتخاب کنید.');
+            return;
+        }
+        if (!note.trim()) {
+            setError('دلیل را بنویسید؛ در تاریخچه تراکنش ثبت می‌شود.');
+            noteRef.current?.focus();
+            return;
+        }
+        setBusy(true);
+        setError(null);
+        try {
+            const res = await postJson<{ success: string }>(`/admin/api/transactions/${t.id}/status`, csrfToken, { status, note: note.trim() });
+            onDone(res.success);
+        } catch (err) {
+            const e = err as ApiError;
+            setError(e.fields?.note ?? e.fields?.status ?? e.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <form onSubmit={save} noValidate className="mt-2">
+            <fieldset>
+                <legend className="sr-only">وضعیت جدید</legend>
+                <div className="grid grid-cols-2 gap-2">
+                    {SETTABLE.filter((s) => s !== t.status).map((s) => (
+                        <label
+                            key={s}
+                            className={`flex cursor-pointer items-center gap-1.5 rounded-xl border-2 px-3 py-2 font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                                status === s ? 'border-ink' : 'border-stroke hover:border-field'
+                            }`}
+                        >
+                            <input
+                                type="radio"
+                                name={`${id}-status`}
+                                value={s}
+                                checked={status === s}
+                                onChange={() => {
+                                    setStatus(s);
+                                    setError(null);
+                                }}
+                                className="sr-only"
+                            />
+                            {status === s ? <CircleCheck aria-hidden size={15} className="shrink-0" /> : <span aria-hidden className="size-[15px] shrink-0 rounded-full border border-field" />}
+                            {labels.payStatus[s]?.trim() || s}
+                        </label>
+                    ))}
+                </div>
+            </fieldset>
+            <p className="mt-2 text-[13px] text-muted">فقط وضعیت عوض می‌شود؛ کیف پول شارژ نمی‌شود و سفارشی تحویل نمی‌شود.</p>
+            <label htmlFor={`${id}-note`} className="mt-3 mb-1 block font-medium">
+                دلیل
+            </label>
+            <input
+                ref={noteRef}
+                id={`${id}-note`}
+                value={note}
+                onChange={(e) => {
+                    setNote(e.target.value);
+                    setError(null);
+                }}
+                className="field"
+                placeholder="مثلاً: بانک مبلغ را به کارت برگرداند"
+                aria-invalid={!!error}
+                aria-describedby={error ? `${id}-error` : undefined}
+            />
+            {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+            <div className="mt-3 flex gap-2">
+                <button type="submit" className="btn btn-secondary flex-1" disabled={busy}>
+                    {busy ? 'در حال ثبت…' : 'ثبت تغییر وضعیت'}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)} disabled={busy}>
                     انصراف
                 </button>
             </div>

@@ -45,8 +45,24 @@ export type Transaction = TransactionRow & {
     refundOf: number | null;
     refundedBy: { id: number; at: string | null } | null;
     history: { id: number; from: string | null; to: string | null; reason: string | null; by: string | null; at: string | null }[];
-    can: { resolve: boolean; refund: boolean };
+    can: { resolve: boolean; refund: boolean; inquire: boolean; complete: boolean; status: boolean };
 };
+
+/** POST /admin/api/transactions/{id}/inquire: what the bank says about the payment now. */
+export type BankInquiry = {
+    paid: boolean;
+    /** Toman the bank took. */
+    amount: number | null;
+    amountMatches: boolean | null;
+    refId: string | null;
+    card: string | null;
+    paidAt: string | null;
+    message: string;
+    canComplete: boolean;
+};
+
+/** Statuses «تغییر وضعیت» may set (TransactionApiController::SETTABLE). */
+export const SETTABLE = ['Complete', 'failed', '-2', 'waiting to pay'] as const;
 
 export const MISMATCH = '-3';
 

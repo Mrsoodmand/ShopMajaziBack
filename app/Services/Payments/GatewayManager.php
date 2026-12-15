@@ -27,6 +27,10 @@ class GatewayManager
         'zarinpal' => ['label' => 'زرین‌پال', 'class' => ZarinpalGateway::class, 'testMerchant' => null],
     ];
 
+    // Rial. A paid amount this close to the expected one still counts as the same amount (Zibal's verify, and
+    // admin › تراکنش‌ها › تکمیل).
+    public const AMOUNT_TOLERANCE = 1000;
+
     public function gateway(string $key): ?Gateway
     {
         $class = self::GATEWAYS[$key]['class'] ?? null;
@@ -127,6 +131,21 @@ class GatewayManager
             return new VerifyResult(false, message: 'درگاه این پرداخت دیگر تنظیم نیست. با پشتیبانی تماس بگیرید.');
         }
         return $this->gateway($key)->verify($merchant, (string) $payment->authority, $rial);
+    }
+
+    /** Asks the payment's gateway what became of it (admin › تراکنش‌ها › استعلام از بانک). */
+    public function inquire(Payment $payment): InquiryResult
+    {
+        $key = $payment->gateway ?: 'zarinpal';
+        $row = $this->rows()->firstWhere('key', $key);
+        $merchant = $row ? $this->merchant($row) : null;
+        if (!$merchant || !$this->gateway($key)) {
+            return new InquiryResult(false, message: 'درگاه این پرداخت دیگر تنظیم نیست.');
+        }
+        if (!$payment->authority) {
+            return new InquiryResult(false, message: 'این پرداخت شناسه درگاه ندارد؛ به بانک فرستاده نشده است.');
+        }
+        return $this->gateway($key)->inquire($merchant, (string) $payment->authority, (int) round((float) $payment->price * 10));
     }
 
     /**

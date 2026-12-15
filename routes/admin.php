@@ -46,6 +46,13 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
     });
     Route::post('transactions/{id}/resolve', 'Admin\TransactionApiController@resolve')->whereNumber('id')
         ->middleware('role_or_permission:super-admin|moghayerat')->name('transaction-resolve');
+    // استعلام از بانک / تکمیل / تغییر وضعیت (Admin\TransactionApiController).
+    Route::post('transactions/{id}/inquire', 'Admin\TransactionApiController@inquire')->whereNumber('id')
+        ->middleware('role_or_permission:super-admin|transaction-list|bank-transaction')->name('transaction-inquire');
+    Route::post('transactions/{id}/complete', 'Admin\TransactionApiController@complete')->whereNumber('id')
+        ->middleware('role_or_permission:super-admin|transaction-list|bank-transaction')->name('transaction-complete');
+    Route::post('transactions/{id}/status', 'Admin\TransactionApiController@status')->whereNumber('id')
+        ->middleware('role_or_permission:super-admin|transaction-list')->name('transaction-status');
     Route::middleware('role_or_permission:super-admin|create-edit-virtual-service')->group(function () {
         Route::get('service-categories', 'Admin\ServiceApiController@categories')->name('service-categories');
         Route::post('service-categories', 'Admin\ServiceApiController@saveCategory');

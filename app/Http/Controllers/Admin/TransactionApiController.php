@@ -10,11 +10,13 @@ use App\Models\Card;
 use App\Models\History;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Services\Payments\GatewayManager;
 use App\User;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -23,8 +25,9 @@ use Illuminate\Validation\ValidationException;
  * (order payments, refunds, wallet top-ups, commissions, IP add-ons).
  *
  * What an admin sees follows the old sidebar: `transaction-list` sees everything, `bank-transaction` only
- * bank payments, `moghayerat` only mismatches. Refunds reuse OrderController@ChangeStatusWallet; the only
- * write here is resolving a mismatched wallet top-up, which the old admin had no action for.
+ * bank payments, `moghayerat` only mismatches. Refunds reuse OrderController@ChangeStatusWallet. Writes here:
+ * resolving a mismatched wallet top-up, completing a bank payment the bank confirms (inquire / complete), and
+ * setting a status by hand (status).
  */
 class TransactionApiController extends Controller
 {
@@ -35,6 +38,12 @@ class TransactionApiController extends Controller
 
     /** -4 = the bank refused to verify the payment. */
     const FAILED = ['failed', '-4'];
+
+    /** Bank payments «تکمیل» may mark paid: not paid here yet, and not a card mismatch (that has its own review). */
+    const COMPLETABLE = ['failed', '-4', 'waiting to pay', '-2'];
+
+    /** What «تغییر وضعیت» may set. -3 and -4 are only set by the bank callbacks. */
+    const SETTABLE = ['Complete', 'failed', '-2', 'waiting to pay'];
 
     const PER_PAGE = 30;
 
@@ -194,6 +203,10 @@ class TransactionApiController extends Controller
             'can' => [
                 'resolve' => $this->isMismatch($payment) && $this->allowed(['moghayerat']),
                 'refund' => $type === '1' && $payment->status === 'Complete' && $order && $user && !$refund && $this->allowed(['order']),
+                'inquire' => $this->canInquire($payment),
+                'complete' => $this->canInquire($payment) && in_array((string) $payment->status, self::COMPLETABLE, true) && $user
+                    && $this->allowed(['transaction-list', 'bank-transaction']),
+                'status' => $this->allowed(['transaction-list']),
             ],
         ]]);
     }
@@ -276,6 +289,167 @@ class TransactionApiController extends Controller
             return response()->json(['error' => [$result['error']]], $result['code']);
         }
         return response()->json($result);
+    }
+
+    /**
+     * «استعلام از بانک»: what the payment's gateway says about it now. `canComplete` when the bank took the money
+     * (within GatewayManager::AMOUNT_TOLERANCE of the payment's amount) but the payment isn't marked paid here.
+     */
+    public function inquire($id)
+    {
+        $query = Payment::query()->where('id', $id);
+        $this->scope($query);
+        $payment = $query->first();
+        if (!$payment) {
+            return response()->json(['error' => ['تراکنش پیدا نشد.']], 404);
+        }
+        if (!$this->canInquire($payment)) {
+            return response()->json(['error' => ['این تراکنش از درگاه بانک نیست.']], 422);
+        }
+        $bank = app(GatewayManager::class)->inquire($payment);
+        $matches = $bank->rial !== null ? $this->amountMatches($payment, $bank->rial) : null;
+        $jdf = new Jdf();
+        return response()->json([
+            'paid' => $bank->paid,
+            'amount' => $bank->rial !== null ? (int) round($bank->rial / 10) : null,
+            'amountMatches' => $matches,
+            'refId' => $bank->refId,
+            'card' => $bank->card,
+            'paidAt' => $this->date($jdf, $bank->paidAt),
+            'message' => $bank->message,
+            'canComplete' => $bank->paid && $matches === true && in_array((string) $payment->status, self::COMPLETABLE, true)
+                && $this->allowed(['transaction-list', 'bank-transaction']),
+        ]);
+    }
+
+    /**
+     * «تکمیل»: a bank payment the bank confirms as paid but that is marked failed here (e.g. -4 from the amount
+     * check): marks it paid with the bank's ref and card and adds its amount to the customer's wallet, once.
+     * The bank is asked again here; the browser's answer isn't trusted.
+     */
+    public function complete(Request $request, $id)
+    {
+        $note = trim((string) $request->validate(['note' => 'required|string|max:500'], [
+            'note.required' => 'توضیح را بنویسید؛ در تاریخچه تراکنش ثبت می‌شود.',
+            'note.max' => 'توضیح حداکثر ۵۰۰ نویسه باشد.',
+        ])['note']);
+        $admin = Auth::guard('admin')->user();
+
+        $payment = Payment::find($id);
+        if (!$payment || !$this->canInquire($payment)) {
+            return response()->json(['error' => ['تراکنش بانکی پیدا نشد.']], 404);
+        }
+        if (!in_array((string) $payment->status, self::COMPLETABLE, true)) {
+            return response()->json(['error' => ['این تراکنش را نمی‌توان تکمیل کرد؛ صفحه را تازه کنید.']], 409);
+        }
+        $bank = app(GatewayManager::class)->inquire($payment);
+        if (!$bank->paid) {
+            return response()->json(['error' => ['بانک این پرداخت را تایید نمی‌کند: ' . $bank->message]], 422);
+        }
+        if ($bank->rial === null || !$this->amountMatches($payment, $bank->rial)) {
+            return response()->json(['error' => ['مبلغ دریافتی بانک با مبلغ تراکنش یکی نیست؛ تکمیل خودکار ممکن نیست.']], 422);
+        }
+
+        try {
+            // The bank callbacks hold wallet-topup:{id}; wallet purchases hold the user's wallet lock.
+            $result = Cache::lock('wallet-topup:' . $payment->id, 30)->block(10, fn () => WalletPurchaseLock((int) $payment->user_id)->block(5,
+                fn () => DB::transaction(function () use ($id, $bank, $note, $admin) {
+                    $payment = Payment::lockForUpdate()->find($id);
+                    $old = (string) $payment->status;
+                    if (!in_array($old, self::COMPLETABLE, true)) {
+                        return ['error' => 'این تراکنش همین حالا تغییر کرد؛ صفحه را تازه کنید.', 'code' => 409];
+                    }
+                    $user = User::lockForUpdate()->find($payment->user_id);
+                    if (!$user) {
+                        return ['error' => 'کاربر این تراکنش پیدا نشد.', 'code' => 422];
+                    }
+                    $amount = (int) round((float) $payment->price);
+                    $user->wallet = (int) $user->wallet + $amount;
+                    $user->save();
+
+                    $payment->status = 'Complete';
+                    $payment->refid = $bank->refId ?? $payment->refid;
+                    $payment->card = $bank->card ?? $payment->card;
+                    $payment->paid_at = $bank->paidAt ?? $payment->paid_at ?? now();
+                    $payment->help = $note;
+                    $payment->save();
+
+                    $this->log('payment', $payment->id, $admin->id, [
+                        'old_status' => $old,
+                        'new_status' => 'Complete',
+                        'detail' => "تکمیل با استعلام بانک (کد رهگیری {$bank->refId})، مبلغ به کیف پول: $note",
+                        'amount' => $amount,
+                    ]);
+                    // Same shape UserController@SubmitUserChange writes, so it shows in the user's account history.
+                    $this->log('user', $payment->user_id, $admin->id, [
+                        'wallet increment' => $amount,
+                        'detail' => "تکمیل تراکنش بانکی {$payment->id} با استعلام بانک: $note",
+                        'payment_id' => $payment->id,
+                    ]);
+                    return ['success' => 'تراکنش تکمیل شد و ' . number_format($amount) . ' تومان به کیف پول کاربر اضافه شد.'];
+                })));
+        } catch (LockTimeoutException) {
+            return response()->json(['error' => ['این تراکنش یا کیف پول کاربر همین حالا در حال پردازش است؛ چند ثانیه بعد دوباره تلاش کنید.']], 409);
+        }
+        if (isset($result['error'])) {
+            return response()->json(['error' => [$result['error']]], $result['code']);
+        }
+        return response()->json($result);
+    }
+
+    /**
+     * «تغییر وضعیت»: sets a payment's status by hand, with a reason, logged in its history. Only the status
+     * changes: no wallet is credited and no order is delivered.
+     */
+    public function status(Request $request, $id)
+    {
+        $data = $request->validate([
+            'status' => 'required|in:' . implode(',', self::SETTABLE),
+            'note' => 'required|string|max:500',
+        ], [
+            'status.required' => 'وضعیت جدید را انتخاب کنید.',
+            'status.in' => 'وضعیت نامعتبر است.',
+            'note.required' => 'دلیل را بنویسید؛ در تاریخچه تراکنش ثبت می‌شود.',
+            'note.max' => 'دلیل حداکثر ۵۰۰ نویسه باشد.',
+        ]);
+        $note = trim($data['note']);
+        $admin = Auth::guard('admin')->user();
+
+        $result = DB::transaction(function () use ($id, $data, $note, $admin) {
+            $payment = Payment::lockForUpdate()->find($id);
+            if (!$payment) {
+                return ['error' => 'تراکنش پیدا نشد.', 'code' => 404];
+            }
+            $old = (string) $payment->status;
+            if ($old === $data['status']) {
+                return ['error' => 'تراکنش همین حالا در این وضعیت است.', 'code' => 422];
+            }
+            $payment->status = $data['status'];
+            if ($data['status'] === 'Complete' && !$payment->paid_at) {
+                $payment->paid_at = now();
+            }
+            $payment->save();
+            $this->log('payment', $payment->id, $admin->id, [
+                'old_status' => $old,
+                'new_status' => $data['status'],
+                'detail' => $note,
+            ]);
+            return ['success' => 'وضعیت تراکنش تغییر کرد.'];
+        });
+        if (isset($result['error'])) {
+            return response()->json(['error' => [$result['error']]], $result['code']);
+        }
+        return response()->json($result);
+    }
+
+    private function canInquire(Payment $p): bool
+    {
+        return $p->gate === 'Bank' && (string) $p->authority !== '';
+    }
+
+    private function amountMatches(Payment $p, int $rial): bool
+    {
+        return abs($rial - (int) round((float) $p->price * 10)) < GatewayManager::AMOUNT_TOLERANCE;
     }
 
     private function row(Jdf $jdf, Payment $p): array

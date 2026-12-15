@@ -6,6 +6,7 @@ use App\Admin;
 use App\lib\Jdf;
 use App\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -218,6 +219,145 @@ class TransactionsApiTest extends AdminTestCase
         $this->getJson("/admin/api/transactions/$id")->assertOk()->assertJsonPath('can.resolve', false);
         $this->postJson("/admin/api/transactions/$id/resolve", ['action' => 'credit', 'note' => 'x'])->assertForbidden();
         $this->assertSame(0, (int) $user->fresh()->wallet);
+    }
+
+    public function test_money_over_a_million_reads_back_exactly(): void
+    {
+        $user = $this->user();
+        $id = $this->payment($user, null, ['price' => 11604350]);
+        $this->assertSame(11604350.0, (float) DB::table('payments')->where('id', $id)->value('price'));
+    }
+
+    public function test_zibal_verify_accepts_a_difference_under_1000_rial(): void
+    {
+        $gateway = new \App\Services\Payments\ZibalGateway();
+        Http::fakeSequence('gateway.zibal.ir/*')
+            ->push(['result' => 100, 'amount' => 116043500, 'refNumber' => '1'])
+            ->push(['result' => 100, 'amount' => 116043500, 'refNumber' => '1']);
+        $this->assertTrue($gateway->verify('zibal', '1', 116044000)->ok);
+        $this->assertSame('amount', $gateway->verify('zibal', '1', 116044500)->code);
+    }
+
+    public function test_bank_check_and_complete_credit_a_payment_the_bank_took_once(): void
+    {
+        $admin = $this->actingAsAdmin();
+        $user = $this->user(['wallet' => 5000]);
+        $id = $this->bankPayment($user, ['status' => '-4', 'price' => 11604350]);
+        $this->fakeZibal(1, 116043500);
+
+        $this->getJson("/admin/api/transactions/$id")->assertOk()
+            ->assertJsonPath('can.inquire', true)->assertJsonPath('can.complete', true)->assertJsonPath('can.status', true);
+        $this->postJson("/admin/api/transactions/$id/inquire")->assertOk()
+            ->assertJsonPath('paid', true)
+            ->assertJsonPath('amount', 11604350)
+            ->assertJsonPath('amountMatches', true)
+            ->assertJsonPath('refId', '368758056314')
+            ->assertJsonPath('card', '610433******9899')
+            ->assertJsonPath('canComplete', true);
+
+        $this->postJson("/admin/api/transactions/$id/complete", [])->assertStatus(422)->assertJsonValidationErrors('note');
+        $this->postJson("/admin/api/transactions/$id/complete", ['note' => 'خطای گرد شدن مبلغ'])->assertOk()->assertJsonStructure(['success']);
+
+        $this->assertSame(11609350, (int) $user->fresh()->wallet);
+        $row = DB::table('payments')->find($id);
+        $this->assertSame('Complete', $row->status);
+        $this->assertSame('368758056314', $row->refid);
+        $this->assertSame('610433******9899', $row->card);
+        $this->assertSame('2026-12-15 11:57:37', (string) $row->paid_at);
+        $log = json_decode(DB::table('histories')->where('type', 'payment')->where('post_id', $id)->value('detail'), true);
+        $this->assertSame(['-4', 'Complete', 11604350], [$log['old_status'], $log['new_status'], $log['amount']]);
+        $this->assertSame($admin->id, (int) DB::table('histories')->where('type', 'payment')->where('post_id', $id)->value('admin_id'));
+
+        // Once paid, it can't be completed again and the wallet stays.
+        $this->postJson("/admin/api/transactions/$id/complete", ['note' => 'دوباره'])->assertStatus(409);
+        $this->assertSame(11609350, (int) $user->fresh()->wallet);
+        $this->getJson("/admin/api/transactions/$id")->assertJsonPath('can.complete', false);
+    }
+
+    public function test_complete_is_refused_when_the_bank_did_not_take_the_money_or_the_amount_differs(): void
+    {
+        $this->actingAsAdmin();
+        $user = $this->user();
+        $id = $this->bankPayment($user, ['status' => 'failed', 'price' => 50000]);
+
+        $this->fakeZibal(3, null); // cancelled by the buyer
+        $this->postJson("/admin/api/transactions/$id/inquire")->assertOk()->assertJsonPath('paid', false)->assertJsonPath('canComplete', false);
+        $this->postJson("/admin/api/transactions/$id/complete", ['note' => 'x'])->assertStatus(422);
+
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        $this->fakeZibal(1, 400000); // 40,000 toman, not 50,000
+        $this->postJson("/admin/api/transactions/$id/inquire")->assertOk()->assertJsonPath('amountMatches', false)->assertJsonPath('canComplete', false);
+        $this->postJson("/admin/api/transactions/$id/complete", ['note' => 'x'])->assertStatus(422);
+
+        $this->assertSame(0, (int) $user->fresh()->wallet);
+        $this->assertSame('failed', DB::table('payments')->where('id', $id)->value('status'));
+    }
+
+    public function test_a_paid_but_unverified_zibal_payment_is_verified_by_the_check(): void
+    {
+        $this->actingAsAdmin();
+        $id = $this->bankPayment($this->user(), ['status' => '-4', 'price' => 1000]);
+        Http::fakeSequence('gateway.zibal.ir/*')
+            ->push(['result' => 100, 'status' => 2, 'amount' => 10000])
+            ->push(['result' => 100, 'amount' => 10000])
+            ->push(['result' => 100, 'status' => 1, 'amount' => 10000, 'refNumber' => '9']);
+        $this->postJson("/admin/api/transactions/$id/inquire")->assertOk()->assertJsonPath('paid', true)->assertJsonPath('refId', '9');
+        Http::assertSentCount(3);
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/v1/verify'));
+    }
+
+    public function test_status_change_sets_only_the_status_and_logs_the_reason(): void
+    {
+        $admin = $this->actingAsAdmin();
+        $user = $this->user(['wallet' => 700]);
+        $id = $this->bankPayment($user, ['status' => '-4']);
+
+        $this->postJson("/admin/api/transactions/$id/status", ['status' => 'Complete'])->assertStatus(422)->assertJsonValidationErrors('note');
+        $this->postJson("/admin/api/transactions/$id/status", ['status' => '-3', 'note' => 'x'])->assertStatus(422)->assertJsonValidationErrors('status');
+        $this->postJson("/admin/api/transactions/$id/status", ['status' => 'Complete', 'note' => 'پرداخت در پنل زیبال دیده شد'])->assertOk();
+
+        $row = DB::table('payments')->find($id);
+        $this->assertSame('Complete', $row->status);
+        $this->assertNotNull($row->paid_at);
+        $this->assertSame(700, (int) $user->fresh()->wallet);
+        $this->getJson("/admin/api/transactions/$id")->assertJsonPath('history.0.from', '-4')->assertJsonPath('history.0.to', 'Complete')
+            ->assertJsonPath('history.0.reason', 'پرداخت در پنل زیبال دیده شد');
+
+        $this->postJson("/admin/api/transactions/$id/status", ['status' => 'Complete', 'note' => 'x'])->assertStatus(422);
+        $this->postJson("/admin/api/transactions/$id/status", ['status' => 'failed', 'note' => 'اشتباه بود'])->assertOk();
+        $this->assertSame('failed', DB::table('payments')->where('id', $id)->value('status'));
+    }
+
+    public function test_status_change_needs_the_full_transactions_permission_and_complete_the_bank_one(): void
+    {
+        $user = $this->user();
+        $id = $this->bankPayment($user, ['status' => '-4', 'price' => 1000]);
+
+        $this->actingAsAdmin($this->adminWith('bank-transaction'));
+        $this->getJson("/admin/api/transactions/$id")->assertOk()->assertJsonPath('can.status', false)->assertJsonPath('can.complete', true);
+        $this->postJson("/admin/api/transactions/$id/status", ['status' => 'Complete', 'note' => 'x'])->assertForbidden();
+
+        $this->actingAsAdmin($this->adminWith('moghayerat'));
+        $this->postJson("/admin/api/transactions/$id/inquire")->assertForbidden();
+        $this->postJson("/admin/api/transactions/$id/complete", ['note' => 'x'])->assertForbidden();
+        $this->assertSame('-4', DB::table('payments')->where('id', $id)->value('status'));
+    }
+
+    /** A bank payment through the Zibal gateway (test merchant), as GatewayManager::start() leaves it. */
+    private function bankPayment(User $user, array $attrs = []): int
+    {
+        DB::table('payment_gateways')->updateOrInsert(['key' => 'zibal'], ['enabled' => 1, 'sandbox' => 1, 'sort' => 1, 'updated_at' => now()]);
+        return $this->payment($user, null, array_merge([
+            'type' => 9, 'gate' => 'Bank', 'gateway' => 'zibal', 'authority' => '4978827454', 'details' => 'زیبال', 'refid' => null, 'paid_at' => null,
+        ], $attrs));
+    }
+
+    private function fakeZibal(int $status, ?int $rial): void
+    {
+        Http::fake(['gateway.zibal.ir/*' => Http::response(array_filter([
+            'result' => 100, 'status' => $status, 'amount' => $rial, 'refNumber' => $status === 1 ? '368758056314' : null,
+            'cardNumber' => $status === 1 ? '610433******9899' : null, 'paidAt' => $status === 1 ? '2026-12-15T11:57:37.139000' : null,
+        ], fn ($v) => $v !== null))]);
     }
 
     /** A wallet top-up from a registered card, the way v2\ShopController stores it. */

@@ -50,4 +50,17 @@ class ZarinpalGateway implements Gateway
         return new VerifyResult(false, code: isset($error['code']) ? (string) $error['code'] : null,
             message: (string) ($error['message'] ?? 'Zarinpal: پاسخی از درگاه دریافت نشد.'));
     }
+
+    /**
+     * Zarinpal has no inquiry that reports the amount; verify answers 100/101 only when `$rial` is what was paid,
+     * so a yes here also confirms the amount.
+     */
+    public function inquire(string $merchant, string $reference, int $rial): InquiryResult
+    {
+        $verify = $this->verify($merchant, $reference, $rial);
+        if ($verify->ok || $verify->alreadyVerified) {
+            return new InquiryResult(true, $rial, $verify->refId, $verify->card, null, 'پرداخت شده - تاییدشده');
+        }
+        return new InquiryResult(false, message: 'Zarinpal' . ($verify->code !== null ? " ({$verify->code})" : '') . ': ' . $verify->message);
+    }
 }

@@ -21,4 +21,10 @@ interface Gateway
 
     /** Confirms the payment with the gateway, checking the amount. */
     public function verify(string $merchant, string $reference, int $rial): VerifyResult;
+
+    /**
+     * Asks the gateway what became of a payment (admin's «استعلام از بانک»). A payment that was paid but never
+     * verified is verified here, so the bank doesn't send the money back. `$rial` is the amount we expect.
+     */
+    public function inquire(string $merchant, string $reference, int $rial): InquiryResult;
 }
