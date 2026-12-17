@@ -196,6 +196,11 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
         Route::get('payment-gateways', 'Admin\PaymentGatewayApiController@index')->name('payment-gateways');
         Route::post('payment-gateways', 'Admin\PaymentGatewayApiController@save');
         Route::post('payment-gateways/{key}/test', 'Admin\PaymentGatewayApiController@test')->where('key', '[a-z]+');
+        // سایت‌های درگاه: partner sites that take payments through the external gateway (config/external_gateway.php).
+        Route::get('gateway-sites', 'Admin\GatewaySiteApiController@index')->name('gateway-sites');
+        Route::post('gateway-sites', 'Admin\GatewaySiteApiController@store');
+        Route::post('gateway-sites/{id}', 'Admin\GatewaySiteApiController@update')->whereNumber('id');
+        Route::post('gateway-sites/{id}/key', 'Admin\GatewaySiteApiController@regenerateKey')->whereNumber('id');
         // کارت‌های خارجی: the shop's own cards for paying outside services (App\Models\ExternalCard).
         Route::get('external-cards', 'Admin\ExternalCardApiController@index')->name('external-cards');
         Route::post('external-cards', 'Admin\ExternalCardApiController@save');

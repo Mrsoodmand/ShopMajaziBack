@@ -35,6 +35,7 @@ import ChatbotPage from './pages/chatbot/ChatbotPage';
 import SmsPage from './pages/sms/SmsPage';
 import GatewaysPage from './pages/gateways/GatewaysPage';
 import ExternalCardsPage from './pages/cards/ExternalCardsPage';
+import GatewaySitesPage from './pages/gateway-sites/GatewaySitesPage';
 import ReferralPage from './pages/referral/ReferralPage';
 import IpLocations from './pages/ip/IpLocations';
 import IpLocationPage from './pages/ip/IpLocationPage';
@@ -124,6 +125,7 @@ if (root) {
                     { path: 'sms', element: <SmsPage /> },
                     { path: 'payment-gateways', element: <GatewaysPage /> },
                     { path: 'external-cards', element: <ExternalCardsPage /> },
+                    { path: 'gateway-sites', element: <GatewaySitesPage /> },
                     { path: 'referral', element: <ReferralPage /> },
                     { path: 'ip', element: <IpLocations /> },
                     { path: 'ip/:id', element: <IpLocationPage /> },

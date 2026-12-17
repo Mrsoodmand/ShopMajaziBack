@@ -317,3 +317,6 @@ Route::group(['prefix' => 'partner'], function () {
   Route::get('/password/reset/{token}', 'PartnerAuth\ResetPasswordController@showResetForm');
 });
 
+
+// External payment gateway: partner sites' panel at /gateway (routes/gateway_web.php).
+require __DIR__ . '/gateway_web.php';

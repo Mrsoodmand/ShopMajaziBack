@@ -98,3 +98,6 @@ Route::group(['prefix' => 'bank-api'],function (){
 
 
 
+
+// External payment gateway for partner sites (routes/gateway_api.php).
+require __DIR__ . '/gateway_api.php';

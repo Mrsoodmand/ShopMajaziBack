@@ -55,6 +55,12 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // External gateway: a partner site's panel at /gateway (App\Http\Controllers\Gateway\LoginController).
+        'gateway' => [
+            'driver' => 'session',
+            'provider' => 'gateway_sites',
+        ],
     ],
 
     /*
@@ -88,6 +94,11 @@ return [
         'admins' => [
             'driver' => 'eloquent',
             'model' => App\Admin::class,
+        ],
+
+        'gateway_sites' => [
+            'driver' => 'eloquent',
+            'model' => App\Models\GatewaySite::class,
         ],
 
         'users' => [
