@@ -144,6 +144,8 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
     Route::middleware('role_or_permission:super-admin|tickets-list')->group(function () {
         Route::get('tickets', 'Admin\TicketApiController@index')->name('tickets');
         Route::get('tickets/{id}', 'Admin\TicketApiController@show')->whereNumber('id');
+        Route::post('tickets/{id}/edit', 'Admin\TicketApiController@update')->whereNumber('id');
+        Route::post('tickets/{id}/messages/{messageId}', 'Admin\TicketApiController@updateMessage')->whereNumber('id')->whereNumber('messageId');
         Route::post('tickets/{id}/reply', 'Admin\TicketApiController@reply')->whereNumber('id');
         Route::post('tickets/{id}/status', 'Admin\TicketApiController@setStatus')->whereNumber('id');
         Route::post('tickets/bulk-close', 'Admin\TicketApiController@bulkClose');
