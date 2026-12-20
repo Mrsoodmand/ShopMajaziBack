@@ -66,6 +66,22 @@ class TicketEditTest extends AdminTestCase
         $this->assertStringNotContainsString('متن اول', json_encode(collect($panel)->firstWhere('id', $id), JSON_UNESCAPED_UNICODE));
     }
 
+    public function test_emoji_is_saved_in_subject_replies_edits_and_the_original_text(): void
+    {
+        $this->actingAsAdmin();
+        $id = $this->ticket($this->user()->id);
+        $message = $this->message($id);
+
+        $this->postJson("/admin/api/tickets/$id/edit", ['subject' => 'ممنون 🙏', 'department' => '1'])->assertOk();
+        $this->postJson("/admin/api/tickets/$id/reply", ['message' => 'انجام شد ✅🎉'])->assertOk();
+        DB::table('ticket_details')->where('id', $message)->update(['detail' => 'سلام 😀']);
+        $this->postJson("/admin/api/tickets/$id/messages/$message", ['message' => 'سلام 👨‍👩‍👧'])->assertOk();
+
+        $this->getJson("/admin/api/tickets/$id")->assertJsonPath('ticket.subject', 'ممنون 🙏')
+            ->assertJsonPath('messages.0.text', 'سلام 👨‍👩‍👧')->assertJsonPath('messages.0.edited.original', 'سلام 😀')
+            ->assertJsonPath('messages.1.text', 'انجام شد ✅🎉');
+    }
+
     public function test_editing_needs_the_tickets_permission(): void
     {
         $id = $this->ticket($this->user()->id);
