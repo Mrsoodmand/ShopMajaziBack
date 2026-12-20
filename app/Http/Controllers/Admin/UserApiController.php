@@ -12,6 +12,7 @@ use App\Models\Payment;
 use App\Models\Ticket;
 use App\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -118,6 +119,11 @@ class UserApiController extends Controller
             'name' => $user->name,
             'mobile' => $user->mobile,
             'email' => $user->email,
+            // Same staff as the users/{id}/mobile route.
+            'canEditMobile' => (function () {
+                $admin = Auth::guard('admin')->user();
+                return $admin->hasRole('super-admin') || $admin->hasAnyPermission(['edit-user']);
+            })(),
             'wallet' => (int) $user->wallet,
             'blockedWallet' => (int) $user->blocked_wallet,
             'flags' => $this->flags($user),
@@ -204,6 +210,8 @@ class UserApiController extends Controller
         if (isset($d['blocked wallet increment'])) $lines[] = ['kind' => 'credit', 'text' => 'افزایش موجودی مسدود: ' . $money($d['blocked wallet increment'])];
         if (isset($d['blocked wallet decrement'])) $lines[] = ['kind' => 'debit', 'text' => 'کسر از موجودی مسدود: ' . $money($d['blocked wallet decrement'])];
         if (isset($d['password'])) $lines[] = ['kind' => 'info', 'text' => 'رمز عبور تغییر کرد'];
+        // Admin\UserActionApiController::mobile (LRM marks keep the numbers in order inside the Persian line)
+        if (isset($d['mobile_to'])) $lines[] = ['kind' => 'info', 'text' => "شماره موبایل از \u{200E}" . ($d['mobile_from'] ?? '—') . "\u{200E} به \u{200E}" . $d['mobile_to'] . "\u{200E} عوض شد"];
         // Admin\UserActionApiController::status
         if (($d['account'] ?? null) === 'disabled') $lines[] = ['kind' => 'debit', 'text' => 'حساب غیرفعال شد'];
         if (($d['account'] ?? null) === 'enabled') $lines[] = ['kind' => 'credit', 'text' => 'حساب فعال شد'];

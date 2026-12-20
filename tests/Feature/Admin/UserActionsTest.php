@@ -29,6 +29,42 @@ class UserActionsTest extends AdminTestCase
         $this->assertContains('حساب فعال شد', $changes);
     }
 
+    public function test_change_mobile_is_checked_unique_and_written_to_history(): void
+    {
+        $this->actingAsAdmin();
+        $user = $this->user(['mobile' => '09350000001', 'password' => bcrypt('secret123')]);
+        $other = $this->user(['mobile' => '09350000002']);
+        $url = "/admin/api/users/{$user->id}/mobile";
+
+        foreach (['', '0935', '02188887777', '09350000001', $other->mobile] as $bad) {
+            $this->postJson($url, ['mobile' => $bad])->assertStatus(422)->assertJsonValidationErrors('mobile');
+        }
+        $this->assertSame('09350000001', $user->fresh()->mobile);
+
+        // Persian digits and +98 are stored the way sign-in looks the number up.
+        $this->postJson($url, ['mobile' => '+۹۸ ۹۳۵ ۰۰۰ ۰۰۰۳', 'reason' => 'خط قبلی واگذار شد'])->assertOk();
+        $this->assertSame('09350000003', $user->fresh()->mobile);
+        $changes = collect($this->getJson("/admin/api/users/{$user->id}")->assertJsonPath('canEditMobile', true)->json('history'))->pluck('changes')->flatten(1)->pluck('text')->implode(' ');
+        $this->assertStringContainsString('09350000001', $changes);
+        $this->assertStringContainsString('09350000003', $changes);
+        $this->assertStringContainsString('خط قبلی واگذار شد', $changes);
+
+        $login = fn ($mobile) => $this->withoutMiddleware(\App\Http\Middleware\VerifyCaptcha::class)
+            ->postJson('/api/v1/storefront/account/login', ['mobile' => $mobile, 'password' => 'secret123']);
+        $login('09350000001')->assertStatus(404);
+        $login('09350000003')->assertOk()->assertJsonPath('data.user.mobile', '09350000003');
+    }
+
+    public function test_change_mobile_needs_the_edit_user_permission(): void
+    {
+        $this->actingAsAdmin($this->admin(false));
+        $user = $this->user(['mobile' => '09350000001']);
+
+        $this->postJson("/admin/api/users/{$user->id}/mobile", ['mobile' => '09350000003'])->assertForbidden();
+        $this->assertSame('09350000001', $user->fresh()->mobile);
+        $this->getJson("/admin/api/users/{$user->id}")->assertOk()->assertJsonPath('canEditMobile', false);
+    }
+
     public function test_a_disabled_user_cannot_sign_in_and_an_open_session_ends(): void
     {
         $user = $this->user(['password' => bcrypt('secret123')]);

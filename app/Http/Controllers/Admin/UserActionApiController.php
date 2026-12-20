@@ -10,13 +10,14 @@ use App\Models\Ticket;
 use App\Models\Ticket_Detail;
 use App\Services\OrderDelivery;
 use App\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Actions on admin › user and admin › order that the React screens post as JSON:
- * disable / enable a customer account, open a ticket to a customer, and finish a custom Apple ID order.
+ * disable / enable a customer account, change its mobile number, open a ticket to a customer, and finish a custom Apple ID order.
  */
 class UserActionApiController extends Controller
 {
@@ -60,6 +61,67 @@ class UserActionApiController extends Controller
         });
 
         return response()->json(['success' => $active ? 'حساب کاربر فعال شد.' : 'حساب کاربر غیرفعال شد و از سایت خارج می‌شود.']);
+    }
+
+    /**
+     * The customer's mobile: the number they sign in with and get texts on. Stored as 09xxxxxxxxx, one account per
+     * number (users_mobile_unique), and written to the user's history with the old number and the reason.
+     */
+    public function mobile(Request $request, $id)
+    {
+        $data = $request->validate([
+            'mobile' => 'required|string|max:30',
+            'reason' => 'nullable|string|max:500',
+        ], $this->messages() + ['mobile.required' => 'شماره موبایل جدید را بنویسید.']);
+
+        // «۰۹۱۲ ۳۴۵ ۶۷۸۹», +98912…, 912… → 0912…, as the storefront's sign-in reads it.
+        $mobile = preg_replace('/\D/', '', $this->westernDigits($data['mobile']));
+        $mobile = preg_replace('/^(0098|98)/', '', $mobile);
+        $mobile = strlen($mobile) === 10 ? '0' . $mobile : $mobile;
+        if (!preg_match('/^09\d{9}$/', $mobile)) {
+            return $this->mobileError('شماره موبایل را مثل 09121234567 بنویسید.');
+        }
+        $user = User::find($id);
+        if (!$user) {
+            return $this->missing('این کاربر پیدا نشد.');
+        }
+        $old = (string) $user->mobile;
+        if ($mobile === $old) {
+            return $this->mobileError('این همان شماره فعلی کاربر است.');
+        }
+        $taken = User::where('mobile', $mobile)->value('id');
+        if ($taken) {
+            return $this->mobileError("این شماره مال کاربر #$taken است.");
+        }
+
+        try {
+            DB::transaction(function () use ($user, $mobile, $old, $data) {
+                $user->mobile = $mobile;
+                $user->save();
+                $history = new History();
+                $history->type = 'user';
+                $history->post_id = $user->id;
+                $history->detail = json_encode(array_filter([
+                    'mobile_from' => $old,
+                    'mobile_to' => $mobile,
+                    'detail' => trim((string) ($data['reason'] ?? '')),
+                ]));
+                $history->admin_id = Auth::guard('admin')->id();
+                $history->save();
+            });
+        } catch (QueryException $e) {
+            if ((string) $e->getCode() !== '23000') {
+                throw $e;
+            }
+            return $this->mobileError('این شماره همین حالا برای کاربر دیگری ثبت شد.'); // signed up in between
+        }
+
+        return response()->json(['success' => 'شماره موبایل کاربر عوض شد.']);
+    }
+
+    private function mobileError(string $message)
+    {
+        return response()->json(['error' => [$message], 'errors' => ['mobile' => [$message]]], 422);
     }
 
     /**

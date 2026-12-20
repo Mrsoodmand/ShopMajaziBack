@@ -36,6 +36,8 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
     Route::get('users/{id}', 'Admin\UserApiController@show')->whereNumber('id')->name('user');
     // admin › user actions and custom Apple ID delivery (Admin\UserActionApiController).
     Route::post('users/{id}/status', 'Admin\UserActionApiController@status')->whereNumber('id')->name('user-status');
+    Route::post('users/{id}/mobile', 'Admin\UserActionApiController@mobile')->whereNumber('id')
+        ->middleware('role_or_permission:super-admin|edit-user')->name('user-mobile');
     Route::post('users/{id}/ticket', 'Admin\UserActionApiController@ticket')->whereNumber('id')->name('user-ticket');
     Route::post('orders/{id}/apple-id', 'Admin\UserActionApiController@completeAppleId')->whereNumber('id')->name('order-apple-id');
     // Account orders: which shop card (admin › کارت‌های خارجی) paid the outside service.

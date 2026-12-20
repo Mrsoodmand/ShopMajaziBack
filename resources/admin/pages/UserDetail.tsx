@@ -17,6 +17,7 @@ export type User = {
     name: string | null;
     mobile: string | null;
     email: string | null;
+    canEditMobile: boolean;
     wallet: number;
     blockedWallet: number;
     flags: UserFlags;
@@ -177,6 +178,12 @@ function Activity({ user, onChanged }: { user: User; onChanged: () => void }) {
                         <div className="max-w-[520px]">
                             <h2 className="mb-3 text-[16px] font-bold">نام و محدودیت‌های حساب</h2>
                             <SettingsForm user={user} onChanged={onChanged} />
+                            {user.canEditMobile && (
+                                <section className="mt-8 border-t border-stroke pt-6">
+                                    <h2 className="mb-1 text-[16px] font-bold">تغییر شماره موبایل</h2>
+                                    <MobileForm key={user.id} user={user} onChanged={onChanged} />
+                                </section>
+                            )}
                         </div>
                     );
                 }
@@ -610,6 +617,58 @@ function SettingsForm({ user, onChanged }: { user: User; onChanged: () => void }
                 {busy ? 'در حال ذخیره…' : dirty ? 'ذخیره تغییرات' : 'تغییری نداده‌اید'}
             </button>
             {done && <Notice>{done}</Notice>}
+        </form>
+    );
+}
+
+/** The number the customer signs in with (Admin\UserActionApiController::mobile). Saved apart from the other settings. */
+function MobileForm({ user, onChanged }: { user: User; onChanged: () => void }) {
+    const save = useSave();
+    const [mobile, setMobile] = useState('');
+    const [reason, setReason] = useState('');
+    const id = useId();
+
+    async function submit(e: FormEvent) {
+        e.preventDefault();
+        if (await save.run(`/admin/api/users/${user.id}/mobile`, { mobile: mobile.trim(), reason: reason.trim() })) {
+            setMobile('');
+            setReason('');
+            onChanged();
+        }
+    }
+
+    return (
+        <form onSubmit={submit} noValidate>
+            <p className="m-0 mb-3 text-[13px] text-muted">
+                شماره فعلی <span dir="ltr" className="num text-body">{user.mobile || '—'}</span> است. بعد از تغییر، کاربر فقط با شماره جدید وارد می‌شود و پیامک‌ها هم به همان می‌رود.
+            </p>
+            <label htmlFor={`${id}-mobile`} className="mb-1 block font-medium">
+                شماره جدید
+            </label>
+            <input
+                id={`${id}-mobile`}
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                dir="ltr"
+                value={mobile}
+                onChange={(e) => setMobile(e.target.value)}
+                placeholder="09121234567"
+                maxLength={30}
+                className="field num text-end"
+                aria-invalid={!!save.errors.mobile}
+                aria-describedby={save.errors.mobile ? `${id}-mobile-error` : undefined}
+            />
+            {save.errors.mobile && <FieldError id={`${id}-mobile-error`}>{save.errors.mobile}</FieldError>}
+            <label htmlFor={`${id}-reason`} className="mt-3 mb-1 block font-medium">
+                دلیل <span className="font-normal text-muted">(اختیاری؛ در تغییرات حساب می‌ماند)</span>
+            </label>
+            <input id={`${id}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} className="field" />
+            {save.failure && <FieldError id={`${id}-failure`}>{save.failure}</FieldError>}
+            <button type="submit" className="btn btn-primary mt-4 w-full" disabled={save.saving || !mobile.trim()}>
+                {save.saving ? 'در حال ذخیره…' : 'تغییر شماره'}
+            </button>
+            {save.saved && <Notice>{save.saved}</Notice>}
         </form>
     );
 }
