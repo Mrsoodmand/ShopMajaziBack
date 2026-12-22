@@ -1434,6 +1434,59 @@ CREATE TABLE `wedding` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `goftino_bridge_chats` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `platform` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bot_chat_id` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `goftino_chat_id` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `goftino_user_id` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `name` varchar(190) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `username` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `profile_synced_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `goftino_bridge_chats_platform_bot_chat_id_unique` (`platform`,`bot_chat_id`),
+  KEY `goftino_bridge_chats_goftino_chat_id_index` (`goftino_chat_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `goftino_bridge_messages` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `chat_id` bigint unsigned NOT NULL,
+  `direction` varchar(3) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `external_key` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payload` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
+  `file_token` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `attempts` smallint unsigned NOT NULL DEFAULT '0',
+  `next_attempt_at` timestamp NULL DEFAULT NULL,
+  `error` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `goftino_bridge_messages_external_key_unique` (`external_key`),
+  UNIQUE KEY `goftino_bridge_messages_file_token_unique` (`file_token`),
+  KEY `goftino_bridge_messages_chat_id_direction_status_index` (`chat_id`,`direction`,`status`),
+  KEY `goftino_bridge_messages_status_next_attempt_at_index` (`status`,`next_attempt_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `goftino_bridge_settings` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `data` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
 /*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
 /*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;

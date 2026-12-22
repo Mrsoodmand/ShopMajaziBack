@@ -166,6 +166,7 @@ return [
         /*
          * Package Service Providers...
          */
+        GoftinoBridge\GoftinoBridgeServiceProvider::class, // packages/goftino-bridge
 
         /*
          * Application Service Providers...

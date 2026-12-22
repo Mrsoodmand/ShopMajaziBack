@@ -193,6 +193,10 @@ Route::group(['prefix' => 'api', 'as' => 'api.'], function () {
         // دستیار هوشمند: the storefront shopping assistant on/off (App\Services\Chatbot\ChatSwitch).
         Route::get('chatbot', 'Admin\ChatbotApiController@index')->name('chatbot');
         Route::post('chatbot', 'Admin\ChatbotApiController@save');
+        // گفتینو و ربات‌ها: the Goftino key and the Telegram/Bale bots (packages/goftino-bridge).
+        Route::get('goftino', 'Admin\GoftinoApiController@index')->name('goftino');
+        Route::post('goftino', 'Admin\GoftinoApiController@save');
+        Route::post('goftino/{platform}/connect', 'Admin\GoftinoApiController@connect')->whereIn('platform', ['telegram', 'bale']);
         Route::get('pricing', 'Admin\PricingApiController@index')->name('pricing');
         Route::post('pricing', 'Admin\PricingApiController@save');
         Route::post('pricing/refresh', 'Admin\PricingApiController@refresh');

@@ -32,6 +32,7 @@ import PricingPage from './pages/pricing/PricingPage';
 import CachePage from './pages/cache/CachePage';
 import CaptchaPage from './pages/captcha/CaptchaPage';
 import ChatbotPage from './pages/chatbot/ChatbotPage';
+import GoftinoPage from './pages/goftino/GoftinoPage';
 import SmsPage from './pages/sms/SmsPage';
 import GatewaysPage from './pages/gateways/GatewaysPage';
 import ExternalCardsPage from './pages/cards/ExternalCardsPage';
@@ -122,6 +123,7 @@ if (root) {
                     { path: 'cache', element: <CachePage /> },
                     { path: 'captcha', element: <CaptchaPage /> },
                     { path: 'chatbot', element: <ChatbotPage /> },
+                    { path: 'goftino', element: <GoftinoPage /> },
                     { path: 'sms', element: <SmsPage /> },
                     { path: 'payment-gateways', element: <GatewaysPage /> },
                     { path: 'external-cards', element: <ExternalCardsPage /> },

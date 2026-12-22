@@ -174,6 +174,7 @@ class ReactAppController extends Controller
                 $isSuper ? ['label' => 'مدیریت کش', 'icon' => 'cache', 'to' => '/cache'] : null,
                 $isSuper ? ['label' => 'کپچا', 'icon' => 'captcha', 'to' => '/captcha'] : null,
                 $isSuper ? ['label' => 'دستیار هوشمند', 'icon' => 'chatbot', 'to' => '/chatbot'] : null,
+                $isSuper ? ['label' => 'گفتینو و ربات‌ها', 'icon' => 'goftino', 'to' => '/goftino'] : null,
                 $isSuper ? ['label' => 'پیامک', 'icon' => 'sms', 'to' => '/sms'] : null,
                 $isSuper ? ['label' => 'نقش‌ها و دسترسی‌ها', 'icon' => 'roles', 'to' => '/roles'] : null,
                 $isSuper ? ['label' => 'مدیران', 'icon' => 'admins', 'to' => '/admins'] : null,
